@@ -16,8 +16,18 @@ def test_invalid_token_is_rejected_by_core(ai):
 def test_me_lists_only_features_for_user_roles(ai, login):
     sal = ai.get("/ai/me", headers=login("sal1")).json()
     assert sal["username"] == "sal1" and sal["roles"] == ["SAL"]
-    assert [f["name"] for f in sal["features"]] == ["demo_request_summary"]
-    assert ai.get("/ai/me", headers=login("dsp1")).json()["features"] == []
+    sal_names = {f["name"] for f in sal["features"]}
+    assert "demo_request_summary" in sal_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= sal_names
+
+    dsp_names = {f["name"] for f in ai.get("/ai/me", headers=login("dsp1")).json()["features"]}
+    assert "demo_request_summary" not in dsp_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= dsp_names
+
+    adm_names = {f["name"] for f in ai.get("/ai/me", headers=login("adm1")).json()["features"]}
+    assert "demo_request_summary" not in adm_names
+    assert "ai2_record_assistant" not in adm_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_doc_compare"} <= adm_names
 
 
 def test_session_cookie_from_core_login_works(ai, core_http):

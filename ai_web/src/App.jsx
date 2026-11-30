@@ -4,10 +4,18 @@ import AdminFeatures from './pages/AdminFeatures.jsx';
 import DemoSummary from './pages/DemoSummary.jsx';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
+import DocCompare from './pages/knowledge/DocCompare.jsx';
+import KnowledgeQA from './pages/knowledge/KnowledgeQA.jsx';
+import RecordAssistant from './pages/knowledge/RecordAssistant.jsx';
+import TemplateFinder from './pages/knowledge/TemplateFinder.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
   demo_request_summary: { title: 'Tóm tắt yêu cầu (mẫu)', Component: DemoSummary },
+  ai2_knowledge_qa: { title: 'Hỏi đáp quy định (OKA-01)', Component: KnowledgeQA },
+  ai2_template_finder: { title: 'Tìm biểu mẫu (OKA-02)', Component: TemplateFinder },
+  ai2_record_assistant: { title: 'Trợ lý hồ sơ (OKA-04)', Component: RecordAssistant },
+  ai2_doc_compare: { title: 'So sánh phiên bản (OKA-03)', Component: DocCompare },
 };
 
 export default function App() {
@@ -49,7 +57,7 @@ export default function App() {
       <main className="content">
         {page === 'home' && <Home me={me} onOpen={setPage} />}
         {page === 'admin' && isAdmin && <AdminFeatures />}
-        {current && <current.Component />}
+        {current && <current.Component me={me} />}
       </main>
     </div>
   );
