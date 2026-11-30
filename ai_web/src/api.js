@@ -43,4 +43,12 @@ export const ai = {
   toggleFeature: (name, enabled, reason) =>
     request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
+  // AI5 – Section 5
+  reconcileRun: () => request('/ai/waa/reconcile/run', { method: 'POST' }),
+  reconcileIssues: status => request(`/ai/waa/reconcile/issues${status ? `?status=${status}` : ''}`),
+  reconcileIssue: code => request(`/ai/waa/reconcile/issues/${code}`),
+  reconcileClose: (code, body) => request(`/ai/waa/reconcile/issues/${code}/close`, { method: 'POST', body }),
+  reconcileRuns: () => request('/ai/waa/reconcile/runs'),
+  incidentAnalyze: body => request('/ai/waa/incidents/analyze', { method: 'POST', body }),
+  changeAnalyze: body => request('/ai/waa/changes/analyze', { method: 'POST', body }),
 };
