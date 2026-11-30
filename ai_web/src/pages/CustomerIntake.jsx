@@ -14,7 +14,9 @@ const FIELD_NAMES = {
   cargo_weight_kg: 'Khối lượng (kg)', planned_pickup_at: 'Thời gian lấy hàng', committed_end: 'Hạn giao cam kết',
   pickup_from_warehouse: 'Lấy từ kho', vehicle_type: 'Loại xe', min_capacity_kg: 'Tải trọng tối thiểu (kg)',
   requested_start: 'Bắt đầu thuê', requested_end: 'Kết thúc thuê', purpose: 'Mục đích thuê',
+  handover_location: 'Nơi bàn giao xe',
   expected_in_at: 'Dự kiến nhập kho', expected_out_at: 'Dự kiến xuất kho', lines: 'Mặt hàng',
+  transport_required: 'Nhu cầu liên kết vận tải',
 };
 const RESULT_LABELS = { handoff_summary: 'Tóm tắt bàn giao', unclear_points: 'Điểm chưa rõ' };
 
@@ -25,6 +27,7 @@ function show(value) {
 export default function CustomerIntake() {
   const [message, setMessage] = useState('');
   const [contact, setContact] = useState({ name: '', contact_name: '', phone: '', email: '' });
+  const [analyzedContact, setAnalyzedContact] = useState({ name: '', contact_name: '', phone: '', email: '' });
   const [requestCode, setRequestCode] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -35,6 +38,7 @@ export default function CustomerIntake() {
   const [intentDraft, setIntentDraft] = useState('');
   const [editingFields, setEditingFields] = useState(false);
   const [savingFields, setSavingFields] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
 
   const analyze = async event => {
     event.preventDefault();
@@ -42,12 +46,13 @@ export default function CustomerIntake() {
     setError(null);
     setData(null);
     try {
+      const submittedContact = { ...contact };
       const result = await ai.analyzeIntake({
-        message: message.trim(), contact,
+        message: message.trim(), contact: submittedContact,
         ...(requestCode.trim() ? { request_code: requestCode.trim().toUpperCase() } : {}),
       });
       setData(result);
-      setContact(result.result.output.contact || contact);
+      setAnalyzedContact(submittedContact);
       setNormalizedDraft(result.result.output.normalized_text);
       setServiceDraft(result.result.output.service_type);
       setIntentDraft(result.result.output.intent);
@@ -62,15 +67,67 @@ export default function CustomerIntake() {
 
   const output = data?.result?.output;
 
-  const saveFieldCorrections = async () => {
+  const copyHandoff = async () => {
+    setCopyStatus('');
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard không khả dụng trong trình duyệt này.');
+      await navigator.clipboard.writeText(output.handoff_summary);
+      setCopyStatus('Đã sao chép bản bàn giao.');
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const persistReview = async corrections => {
     setSavingFields(true);
     setError(null);
+    setCopyStatus('');
+    try {
+      const reviewBody = {
+        result_code: data.result.code,
+        result_version: data.result.result_version,
+        corrections,
+      };
+      const action = data.pending_action;
+      const updated = action?.status === 'PENDING'
+        ? await ai.reviewIntakeAction(action.code, reviewBody)
+        : await ai.reviewIntakeResult(data.result.code, reviewBody);
+      const output = { ...updated.result.output };
+      for (const name of ['normalized_text', 'service_type', 'intent', 'handoff_summary', 'unclear_points']) {
+        if (!(name in corrections)) output[name] = data.result.output[name];
+      }
+      if (!('service_type' in corrections) && !('extracted_fields' in corrections)) {
+        output.extracted_fields = data.result.output.extracted_fields;
+      } else if (!('service_type' in corrections)) {
+        output.extracted_fields = { ...data.result.output.extracted_fields, ...output.extracted_fields };
+      }
+      const reviewedResult = { ...updated.result, output };
+      setData({ ...data, result: reviewedResult, pending_action: updated.pending_action });
+      setAnalyzedContact({ ...contact });
+      setFieldDraft(Object.fromEntries(Object.entries(reviewedResult.output.extracted_fields)
+        .map(([name, field]) => [name, typeof field.value === 'string' ? field.value : JSON.stringify(field.value, null, 2)])));
+      setNormalizedDraft(reviewedResult.output.normalized_text);
+      setServiceDraft(reviewedResult.output.service_type);
+      setIntentDraft(reviewedResult.output.intent);
+      setEditingFields(false);
+      return updated;
+    } catch (err) {
+      setError(err);
+      throw err;
+    } finally {
+      setSavingFields(false);
+    }
+  };
+
+  const saveFieldCorrections = async () => {
     try {
       const corrections = {};
       if (normalizedDraft.trim() !== output.normalized_text) corrections.normalized_text = normalizedDraft.trim();
       if (serviceDraft !== output.service_type) corrections.service_type = serviceDraft;
       if (intentDraft !== output.intent) corrections.intent = intentDraft;
-      if (Object.keys(contact).some(name => contact[name] !== (output.contact || {})[name])) {
+      const contactChanged = Object.keys(contact).some(name => contact[name] !== analyzedContact[name]);
+      const pendingCreate = data.pending_action?.status === 'PENDING' && data.pending_action.method === 'POST';
+      if (contactChanged && pendingCreate) {
         corrections.contact = contact;
       }
       const extractedCorrections = {};
@@ -82,26 +139,13 @@ export default function CustomerIntake() {
       }
       if (Object.keys(extractedCorrections).length) corrections.extracted_fields = extractedCorrections;
       if (Object.keys(corrections).length === 0) {
+        if (contactChanged) setAnalyzedContact({ ...contact });
         setEditingFields(false);
         return;
       }
-      const reviewBody = {
-        result_code: data.result.code,
-        result_version: data.result.result_version,
-        corrections,
-      };
-      const updated = data.pending_action?.method === 'POST' && data.pending_action.status === 'PENDING'
-        ? await ai.correctIntakeFields(data.pending_action.code, reviewBody)
-        : await ai.reviewIntakeResult(data.result.code, reviewBody);
-      setData({ ...data, result: updated.result, pending_action: updated.pending_action });
-      setContact(updated.result.output.contact || contact);
-      setFieldDraft(Object.fromEntries(Object.entries(updated.result.output.extracted_fields)
-        .map(([name, field]) => [name, typeof field.value === 'string' ? field.value : JSON.stringify(field.value, null, 2)])));
-      setEditingFields(false);
+      await persistReview(corrections);
     } catch (err) {
       setError(err);
-    } finally {
-      setSavingFields(false);
     }
   };
   return (
@@ -132,7 +176,10 @@ export default function CustomerIntake() {
 
       {output && (
         <>
-          {data.request && <p className="muted">Hồ sơ {data.request.code} · trạng thái {data.request.status} · phiên bản {data.request.version}</p>}
+          {data.request && <>
+            <p className="muted">Hồ sơ {data.request.code} · trạng thái {data.request.status} · phiên bản {data.request.version}</p>
+            <p role="note">Đang làm rõ hồ sơ hiện hữu. Nhãn và field SAL sửa chỉ được lưu trong snapshot AI; core hiện chỉ nhận phần clarification, chưa hỗ trợ cập nhật service_type/service_data.</p>
+          </>}
           <section className="card">
             <h3>Chuẩn hóa nội dung</h3>
             <div className="diff">
@@ -142,7 +189,8 @@ export default function CustomerIntake() {
             {output.normalization_reviewed_by_sal && <p className="muted">Bản chuẩn hóa đã được SAL chỉnh sửa và lưu thành phiên bản review mới.</p>}
             {output.normalization_changes.length > 0 ? (
               <ul>{output.normalization_changes.map((change, index) => <li key={index}>{change.before} → {change.after} <span className="muted">({change.reason})</span></li>)}</ul>
-            ) : <p className="muted">Không đề xuất thay đổi nội dung.</p>}
+            ) : <p className="muted">{output.normalization_reviewed_by_sal ? 'Các đề xuất AI cũ đã được thay bằng bản SAL duyệt.' : 'Không đề xuất thay đổi nội dung.'}</p>}
+            {output.ambiguous_source_spans?.length > 0 && <p role="alert">Đoạn nguồn mơ hồ được giữ nguyên để SAL xác minh: {output.ambiguous_source_spans.map(span => `“${span}”`).join('; ')}</p>}
           </section>
 
           <section className="card">
@@ -150,14 +198,18 @@ export default function CustomerIntake() {
             {output.service_type === 'UNKNOWN' && <p role="alert">Cần hỏi khách chọn loại dịch vụ trước khi tạo yêu cầu: vận tải, thuê xe hay kho trung chuyển.</p>}
             <p>Dịch vụ: {editingFields ? <select value={serviceDraft} onChange={event => setServiceDraft(event.target.value)}>{Object.entries(SERVICE_NAMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select> : <strong>{SERVICE_NAMES[output.service_type]}</strong>} · độ tin cậy {(output.service_type_confidence * 100).toFixed(0)}%</p>
             <p>Ý định: {editingFields ? <select value={intentDraft} onChange={event => setIntentDraft(event.target.value)}>{Object.entries(INTENT_NAMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select> : <strong>{INTENT_NAMES[output.intent]}</strong>} · độ tin cậy {(output.intent_confidence * 100).toFixed(0)}%</p>
+            {output.conflicting_fields?.length > 0 && <p role="alert">Field cần SAL xác minh do có thông tin mâu thuẫn: {output.conflicting_fields.map(name => FIELD_NAMES[name] || name).join(', ')}</p>}
+            {Object.keys(output.field_conflicts || {}).length > 0 && <ul>{Object.entries(output.field_conflicts).map(([name, values]) => <li key={name}><strong>{FIELD_NAMES[name] || name}:</strong> hồ sơ đang có {show(values.current)}; nội dung mới nêu {show(values.proposed)}.</li>)}</ul>}
             <p>Ưu tiên: <strong>{PRIORITY_NAMES[output.priority.level]}</strong></p>
             {output.priority.reasons.length > 0 && <p className="muted">Căn cứ: {output.priority.reasons.join(', ')}</p>}
           </section>
 
           <section className="card">
             <h3>Gợi ý thông tin liên hệ</h3>
-            {Object.keys(output.contact_evidence || {}).length ? <ul>{Object.entries(output.contact_evidence).map(([key, item]) => <li key={key}><strong>{CONTACT_NAMES[key] || key}:</strong> {item.value} <span className="muted">(nguồn: “{item.source_text}”)</span> <button type="button" className="btn ghost" onClick={() => { setContact({ ...contact, [key]: item.value }); setEditingFields(true); }}>Dùng gợi ý</button></li>)}</ul> : <p className="muted">Không tìm thấy số điện thoại/email/người liên hệ trong nội dung.</p>}
-            <p className="muted">SAL xác nhận gợi ý rồi lưu bản review; nếu chưa có đề xuất tạo yêu cầu, hãy phân tích lại để dùng thông tin liên hệ đã xác nhận.</p>
+            {Object.keys(data.contact_evidence || {}).length ? <ul>{Object.entries(data.contact_evidence).map(([key, item]) => <li key={key}><strong>{CONTACT_NAMES[key] || key}:</strong> {item.value} <span className="muted">(nguồn: “{item.source_text}”)</span> <button type="button" className="btn ghost" onClick={() => { setContact({ ...contact, [key]: item.value }); setEditingFields(true); }}>Dùng gợi ý</button></li>)}</ul> : <p className="muted">Không tìm thấy số điện thoại/email/người liên hệ trong nội dung.</p>}
+            <p className="muted">{data.pending_action?.status === 'PENDING' && data.pending_action.method === 'POST'
+              ? 'Thông tin liên hệ sẽ được cập nhật trong đề xuất POST đang chờ SAL xác nhận.'
+              : 'Thông tin liên hệ chỉ nằm trong form, không lưu trong kết quả AI. Nếu cần dùng thay đổi này, hãy phân tích lại yêu cầu.'}</p>
           </section>
 
           <section className="card">
@@ -183,10 +235,18 @@ export default function CustomerIntake() {
             {Object.keys(output.clarification_questions).length > 0 && <ul>{Object.entries(output.clarification_questions).map(([field, question]) => <li key={field}><strong>{FIELD_NAMES[field] || field}:</strong> {question}</li>)}</ul>}
             {output.unclear_points.length > 0 && <ul>{output.unclear_points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
             <p className="pre">{output.handoff_summary}</p>
+            <div className="actions">
+              <button type="button" className="btn ghost" onClick={copyHandoff}>Sao chép bản bàn giao</button>
+              {copyStatus && <span className="muted">{copyStatus}</span>}
+            </div>
           </section>
 
           <ReviewPanel result={data.result} labels={RESULT_LABELS}
                        editable={['handoff_summary', 'unclear_points']}
+                       onEdit={corrected => persistReview({
+                         handoff_summary: corrected.handoff_summary,
+                         unclear_points: corrected.unclear_points,
+                       })}
                        onUpdated={result => setData({ ...data, result })} />
           {data.pending_action && <PendingActionCard action={data.pending_action} />}
         </>

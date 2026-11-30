@@ -2,10 +2,16 @@ from types import SimpleNamespace
 
 from ai_service.intake import (
     FEATURE,
+    ExtractedValue,
     NormalizationChange,
+    _ambiguous_numeric_date_spans,
+    _build_handoff_summary,
+    _date_order_conflicts,
+    _is_safe_clarification_question,
     _extract_contact_evidence,
     _validated_clarification_questions,
     _validated_normalization,
+    _valid_service_value,
     fake_handler,
     required_missing,
 )
@@ -45,14 +51,103 @@ def test_normalization_changes_are_matched_to_original_source_spans():
     assert len(accepted) == 2
 
 
+def test_ambiguous_source_span_is_preserved_while_other_changes_apply():
+    source = "Ha Noi; 03/04/2027"
+    changes = [
+        NormalizationChange(before="Ha Noi", after="Hà Nội", reason="Diacritics"),
+        NormalizationChange(before="03/04/2027", after="2027-04-03", reason="Date format"),
+    ]
+    normalized, accepted = _validated_normalization(source, changes, ["03/04/2027"])
+    assert normalized == "Hà Nội; 03/04/2027"
+    assert len(accepted) == 1
+
+
+def test_ambiguous_numeric_dates_are_detected_without_blocking_clear_dates():
+    source = "03/04/2027 va 13/04/2027"
+    ambiguous = _ambiguous_numeric_date_spans(source)
+    changes = [
+        NormalizationChange(before="03/04/2027", after="2027-04-03", reason="Date"),
+        NormalizationChange(before="13/04/2027", after="2027-04-13", reason="Date"),
+    ]
+    normalized, accepted = _validated_normalization(source, changes, ambiguous)
+    assert ambiguous == ["03/04/2027"]
+    assert normalized == "03/04/2027 va 2027-04-13"
+    assert len(accepted) == 1
+
+
+def test_date_order_conflicts_are_detected():
+    fields = {
+        "requested_start": ExtractedValue(value="2026-12-03T08:00:00+07:00", confidence=0.95),
+        "requested_end": ExtractedValue(value="2026-12-02T08:00:00+07:00", confidence=0.95),
+    }
+    assert _date_order_conflicts(fields) == {"requested_start", "requested_end"}
+
+
+def test_handoff_summary_includes_confirmed_data_deadline_and_request_reference():
+    fields = {
+        "planned_pickup_at": ExtractedValue(
+            value="2026-12-02T08:00:00+07:00", confidence=1.0, status="CONFIRMED"),
+        "delivery_address": ExtractedValue(
+            value="Hải Phòng", confidence=0.95, status="EXTRACTED"),
+    }
+    summary = _build_handoff_summary(
+        "Giao hàng cần báo giá", service_type="TRANSPORT", intent="QUOTE", fields=fields,
+        missing=[], questions={}, unclear_points=[], priority={"level": "NORMAL", "reasons": []},
+        request_code="REQ-000123",
+    )
+    assert "Dữ liệu đã xác nhận: thời gian lấy hàng" in summary
+    assert "Deadline/thời điểm: thời gian lấy hàng" in summary
+    assert "REQ-000123" in summary
+    assert len(summary) <= 1500
+
+    guarded = _build_handoff_summary(
+        "Bên em sẽ giao chắc chắn hôm nay.", service_type="TRANSPORT", intent="QUOTE",
+        fields=fields, missing=[], questions={}, unclear_points=[],
+        priority={"level": "NORMAL", "reasons": []}, request_code="REQ-000123",
+    )
+    assert "sẽ giao" not in guarded.casefold()
+
+
 def test_existing_field_conflict_question_is_not_filtered():
     questions = _validated_clarification_questions(
         "TRANSPORT", ["planned_pickup_at"],
         {"delivery_address": "Điểm giao là A hay B?", "irrelevant": "Bỏ qua"},
+        conflicting_fields=["delivery_address"],
     )
     assert questions["delivery_address"] == "Điểm giao là A hay B?"
     assert "irrelevant" not in questions
     assert "planned_pickup_at" in questions
+
+
+def test_question_about_present_non_conflicting_field_is_filtered():
+    questions = _validated_clarification_questions(
+        "TRANSPORT", [], {"delivery_address": "Xác nhận địa chỉ?"}
+    )
+    assert questions == {}
+
+
+def test_unsafe_or_overlong_clarification_is_replaced_with_neutral_question():
+    questions = _validated_clarification_questions(
+        "TRANSPORT", [], {"delivery_address": "Chắc chắn bên em sẽ giao hôm nay?"},
+        conflicting_fields=["delivery_address"],
+    )
+    assert "chắc chắn" not in questions["delivery_address"].casefold()
+    assert "sẽ giao" not in questions["delivery_address"].casefold()
+    assert _is_safe_clarification_question(questions["delivery_address"])
+    assert not _is_safe_clarification_question("x" * 251)
+
+
+def test_service_fields_enforce_core_date_and_warehouse_line_shapes():
+    assert _valid_service_value("requested_start", "2026-12-02T08:00:00+07:00")
+    assert not _valid_service_value("requested_start", "tomorrow morning")
+    assert _valid_service_value("min_capacity_kg", 2000)
+    assert not _valid_service_value("min_capacity_kg", 2.5)
+    assert _valid_service_value("transport_required", False)
+    assert not _valid_service_value("transport_required", "yes")
+    assert _valid_service_value("lines", [{
+        "item_code": "ITEM-1", "item_name": "Hàng", "expected_qty": 3, "unit_code": "BOX",
+    }])
+    assert not _valid_service_value("lines", [{"item_name": "Hàng", "expected_qty": 0}])
 
 
 def test_fake_classifier_asks_for_service_when_type_is_ambiguous():
@@ -63,7 +158,7 @@ def test_fake_classifier_asks_for_service_when_type_is_ambiguous():
 
 
 def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, login, provider):
-    message = "Chở hàng từ Hà Nội đến Hải Phòng, 100 kg, lấy 2026-12-02T08:00:00+07:00."
+    message = "Tôi là Nguyễn An, chở hàng từ Hà Nội đến Hải Phòng, 100 kg, lấy 2026-12-02T08:00:00+07:00. Gọi 0908 777 666."
     provider.on(FEATURE, lambda call: {
         "normalized_text": message,
         "normalization_changes": [],
@@ -100,6 +195,14 @@ def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, 
     original = analyzed.json()["result"]
     action = analyzed.json()["pending_action"]
     assert action and action["method"] == "POST"
+    assert analyzed.json()["contact_evidence"]["phone"]["value"] == "0908 777 666"
+    assert analyzed.json()["contact_evidence"]["contact_name"]["value"] == "Nguyễn An"
+    assert "contact" not in original["output"]
+    assert "contact_evidence" not in original["output"]
+    stored_original = ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"]
+    assert "0908 777 666" not in str(stored_original)
+    assert "Nguyễn An" not in str(stored_original)
+    assert "[PII_REDACTED]" in stored_original["normalized_text"]
 
     reviewed = ai.patch(
         f"/ai/intake/pending-actions/{action['code']}/review", headers=login("sal1"),
@@ -118,11 +221,15 @@ def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, 
     assert snapshot["code"] != original["code"]
     assert snapshot["subject_ref"] == original["subject_ref"]
     assert snapshot["output"]["normalized_text"] == "Bản chuẩn hóa SAL"
-    assert snapshot["output"]["contact"]["phone"] == "0908 000 111"
+    assert snapshot["output"]["normalization_reviewed_by_sal"] is True
+    assert snapshot["output"]["normalization_changes"] == []
+    assert "contact" not in snapshot["output"]
     assert snapshot["output"]["extracted_fields"]["cargo_weight_kg"]["value"] == 101
-    assert ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"] == original["output"]
+    assert "0908 777 666" not in str(snapshot["feedback"])
+    assert ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"] == stored_original
     assert reviewed.json()["pending_action"]["body"]["contact"]["phone"] == "0908 000 111"
     assert reviewed.json()["pending_action"]["body"]["service_data"]["cargo_weight_kg"] == 101
+    stored_snapshot = ai.get(f"/ai/results/{snapshot['code']}", headers=login("sal1")).json()["output"]
 
     legacy_route_review = ai.patch(
         f"/ai/intake/pending-actions/{action['code']}/fields", headers=login("sal1"),
@@ -136,7 +243,7 @@ def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, 
     latest = legacy_route_review.json()["result"]
     assert latest["code"] != snapshot["code"]
     assert latest["output"]["extracted_fields"]["cargo_weight_kg"]["value"] == 102
-    assert ai.get(f"/ai/results/{snapshot['code']}", headers=login("sal1")).json()["output"] == snapshot["output"]
+    assert ai.get(f"/ai/results/{snapshot['code']}", headers=login("sal1")).json()["output"] == stored_snapshot
 
     reclassified = ai.patch(
         f"/ai/intake/pending-actions/{action['code']}/review", headers=login("sal1"),
@@ -150,3 +257,63 @@ def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, 
     rejected_action = ai.get(f"/ai/pending-actions/{action['code']}", headers=login("sal1")).json()
     assert rejected_action["status"] == "REJECTED"
     assert rejected_action["body"]["service_data"] == {}
+    assert reclassified.json()["result"]["output"]["extracted_fields"] == {}
+
+
+def test_reviewing_existing_request_keeps_patch_action_and_saves_handoff(ai, login, provider, make_request):
+    request = make_request()
+    message = "Cần xác nhận lại lịch giao Hải Phòng. Gọi 0908 777 666."
+    provider.on(FEATURE, lambda call: {
+        "normalized_text": message,
+        "normalization_changes": [],
+        "service_type": "TRANSPORT",
+        "service_type_confidence": 0.95,
+        "intent": "CHANGE",
+        "intent_confidence": 0.95,
+        "extracted_fields": {
+            "delivery_address": {
+                "value": "Hải Phòng", "source_text": "Hải Phòng", "confidence": 0.95,
+            },
+        },
+        "unclear_points": ["Khách chưa chốt khung giờ giao."],
+        "clarification_questions": {},
+        "handoff_summary": "Tóm tắt ban đầu, gọi 0908 777 666.",
+    })
+    analyzed = ai.post(
+        "/ai/intake/analyze", headers=login("sal1"),
+        json={"message": message, "request_code": request["code"]},
+    )
+    assert analyzed.status_code == 200, analyzed.text
+    original = analyzed.json()["result"]
+    action = analyzed.json()["pending_action"]
+    assert action and action["method"] == "PATCH"
+    assert original["output"]["field_conflicts"]["delivery_address"] == {
+        "current": "Khu công nghiệp Tân Bình", "proposed": "Hải Phòng",
+    }
+    assert "delivery_address" in original["output"]["conflicting_fields"]
+    assert "REQ-" + request["code"].split("-")[-1] in original["output"]["handoff_summary"]
+    assert "2026-12-02T08:00:00+07:00" in original["output"]["handoff_summary"]
+    assert "Tóm tắt ban đầu" in action["body"]["clarification"]
+    assert "0908 777 666" not in action["body"]["clarification"]
+    stored_original = ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"]
+    assert "0908 777 666" not in str(stored_original)
+
+    updated = ai.patch(
+        f"/ai/intake/pending-actions/{action['code']}/review", headers=login("sal1"),
+        json={
+            "result_code": original["code"],
+            "result_version": original["result_version"],
+            "corrections": {
+                "handoff_summary": "Tóm tắt SAL đã sửa, gọi 0908 777 666.",
+                "unclear_points": ["Khách xác nhận giờ giao cần được gọi lại."],
+            },
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["pending_action"]["status"] == "PENDING"
+    assert "Tóm tắt SAL đã sửa" in updated.json()["pending_action"]["body"]["clarification"]
+    assert "0908 777 666" not in updated.json()["pending_action"]["body"]["clarification"]
+    assert "Khách xác nhận giờ giao cần được gọi lại." in updated.json()["pending_action"]["body"]["clarification"]
+    assert updated.json()["result"]["output"]["handoff_summary"] == "Tóm tắt SAL đã sửa, gọi 0908 777 666."
+    assert "0908 777 666" not in str(updated.json()["result"]["feedback"])
+    assert ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"] == stored_original

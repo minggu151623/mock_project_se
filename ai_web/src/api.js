@@ -44,6 +44,6 @@ export const ai = {
     request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
   analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
-  correctIntakeFields: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),
+  reviewIntakeAction: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),
   reviewIntakeResult: (resultCode, body) => request(`/ai/intake/results/${resultCode}/review`, { method: 'PATCH', body }),
 };

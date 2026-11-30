@@ -4,14 +4,14 @@ Core giữ nguyên, không sửa. File này ghi lại các giới hạn đã g�
 
 ## Trạng thái SRI ở lớp dịch vụ AI
 
-- SAL có thể lưu bản review mới cho nội dung chuẩn hóa, nhãn dịch vụ/ý định và field trích xuất; bản kết quả trước vẫn giữ nguyên output.
-- Câu hỏi dịch vụ `UNKNOWN` được giữ bắt buộc. Câu hỏi gắn với field hiện có cũng được giữ để SAL xử lý điểm mâu thuẫn; SAL có thể xác nhận gợi ý liên hệ kèm đoạn nguồn.
+- SAL có thể lưu snapshot review mới cho nội dung chuẩn hóa, nhãn dịch vụ/ý định, field trích xuất và handoff summary; bản kết quả trước vẫn giữ nguyên output.
+- Câu hỏi dịch vụ `UNKNOWN` được giữ bắt buộc. Mâu thuẫn giữa dữ liệu hiện có và nội dung mới được so sánh, hiển thị cặp giá trị và hỏi SAL xác nhận; các mốc thời gian sai thứ tự cũng bị đánh dấu. SAL có thể xác nhận gợi ý liên hệ kèm đoạn nguồn. Contact evidence không nằm trong `ai_results`.
 - Test hiện có là smoke/regression test cho logic và luồng API, không phải đánh giá nghiệm thu. Chưa có bộ 100/50 case được SAL/Process Owner gắn nhãn; vì vậy chưa kết luận Macro F1 ≥ 0,85, F1 từng field hoặc độ bao phủ câu hỏi.
 
 | # | Thiếu ở core | Ảnh hưởng | Cách làm hiện tại | Đề xuất sau này |
 |---|---|---|---|---|
 | 1 | `POST /api/sales/requests` không dùng `Idempotency-Key` | Gửi lại sau timeout có thể tạo hai yêu cầu | `pending_action` chỉ gửi một lần. Timeout thì ghi `OUTCOME_UNKNOWN`, người dùng tự kiểm trên cổng nội bộ trước khi làm lại | Core dùng `idempotent_write` cho endpoint này |
-| 2 | `PATCH /api/sales/requests/{code}` không đổi được `service_type`, `service_data` | Bản trích xuất (SRI-04) và loại dịch vụ AI đề xuất (SRI-03) không ghi ngược vào yêu cầu đã có | Bản đã xác nhận lưu ở `ai.db`. Tóm tắt ghi vào `clarification`. Yêu cầu nội bộ mới thì tạo bằng `POST /api/sales/requests` | Endpoint cập nhật `service_data` có `version` |
+| 2 | `PATCH /api/sales/requests/{code}` không đổi được `service_type`, `service_data` | Bản trích xuất (SRI-04) và loại dịch vụ AI đề xuất (SRI-03) không ghi ngược vào yêu cầu đã có | Bản SAL review lưu thành snapshot trong `ai.db`; tóm tắt, câu hỏi và điểm chưa rõ được đề xuất trong `clarification`. Yêu cầu nội bộ mới thì tạo bằng `POST /api/sales/requests` | Endpoint cập nhật `service_data` có `version` |
 | 3 | Không có webhook hay sự kiện khi có yêu cầu mới | SRI-02 không chạy ngay lúc khách gửi | Chạy khi người dùng mở hồ sơ trên cổng AI. Có thể thêm job quét `GET /api/sales/requests?status=NEW` theo chu kỳ | Core phát sự kiện hoặc có `updated_since` |
 | 4 | Core không bật CORS | Trình duyệt không gọi core trực tiếp từ origin khác | `ai_web` dùng proxy của Vite: một origin, cookie phiên dùng chung | Nếu deploy tách domain thì cần reverse proxy cùng origin |
 | 5 | Chỉ DSP, WHS upload được tệp (`POST /api/attachments`) | SAL, FIN không đưa chứng từ lên core để AI đọc | Tệp chứng từ cho AI (IDP) tải thẳng lên dịch vụ AI, cùng giới hạn loại và dung lượng. Tệp đã có trên core thì đọc qua `GET /api/attachments/{code}` | — |
