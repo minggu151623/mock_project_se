@@ -1,0 +1,47 @@
+name: AI service
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["AI*"]
+
+jobs:
+  guard:
+    # Chỉ áp cho nhánh AI: PR của AI không được sửa phần mềm Stage 1.
+    if: startsWith(github.head_ref || github.ref_name, 'AI')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python ai_service/scripts/check_core_untouched.py origin/main
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt -r ai_service/requirements-dev.txt -r ai_service/requirements-gemini.txt
+      - name: Test của core (phải giữ nguyên kết quả)
+        run: python -m pytest -q
+      - name: Test của dịch vụ AI và khung đánh giá
+        run: python -m pytest -q ai_service/tests ai_eval/tests
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai_web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm ci
+      - run: npm run build
