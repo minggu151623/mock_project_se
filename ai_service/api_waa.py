@@ -1,0 +1,120 @@
+"""Router của AI5 – Section 5: các Agent theo quy trình (WAA-02, WAA-04, WAA-05).
+
+Mọi endpoint gọi limiter.guard trước (kill switch, vai trò, giới hạn). Không endpoint nào ghi vào core.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import Field, StringConstraints
+
+from .api_common import Body, get_conn, now_of, user_dep
+from .auth import AIUser
+from .waa import change, incident, reconcile
+from .waa.common import vn_date
+
+router = APIRouter(prefix="/ai/waa", tags=["AI5 – Agent theo quy trình"])
+
+RunCode = Annotated[str, StringConstraints(pattern=r"^RCN-\d{6}$")]
+IssueCode = Annotated[str, StringConstraints(pattern=r"^RCI-\d{6}$")]
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+def _guard(request: Request, conn, user: AIUser, feature: str) -> datetime:
+    now = now_of(request)
+    request.app.state.limiter.guard(conn, user, feature, now)
+    return now
+
+
+# ---------- WAA-05 đối soát cuối ngày ----------
+
+
+@router.post("/reconcile/run")
+def reconcile_run(request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    now = _guard(request, conn, user, reconcile.FEATURE)
+    st = request.app.state
+    run = reconcile.run(conn, core=st.core, gateway=st.gateway, user=user, settings=st.settings, now=now)
+    issues = reconcile.list_issues(conn, user=user, business_date=date.fromisoformat(run["business_date"]))
+    return {"run": run, "issues": issues}
+
+
+@router.get("/reconcile/issues")
+def reconcile_issues(request: Request, business_date: date | None = None,
+                     status: Literal["OPEN", "DONE", "NOT_AN_ISSUE", "CLEARED"] | None = None,
+                     user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    now = _guard(request, conn, user, reconcile.FEATURE)
+    return reconcile.list_issues(conn, user=user, business_date=business_date or vn_date(now), status=status)
+
+
+@router.get("/reconcile/issues/{code}")
+def reconcile_issue(code: IssueCode, request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    _guard(request, conn, user, reconcile.FEATURE)
+    return reconcile.get_issue(conn, code, user=user)
+
+
+class CloseIssueIn(Body):
+    status: Literal["DONE", "NOT_AN_ISSUE"]
+    note: NoteText | None = None
+    version: int = Field(ge=1)
+
+
+@router.post("/reconcile/issues/{code}/close")
+def reconcile_close(code: IssueCode, body: CloseIssueIn, request: Request, user: AIUser = Depends(user_dep),
+                    conn=Depends(get_conn)):
+    now = _guard(request, conn, user, reconcile.FEATURE)
+    return reconcile.close_issue(conn, code, user=user, status=body.status, note=body.note, version=body.version,
+                                 now=now)
+
+
+@router.get("/reconcile/runs")
+def reconcile_runs(request: Request, business_date: date | None = None, user: AIUser = Depends(user_dep),
+                   conn=Depends(get_conn)):
+    now = _guard(request, conn, user, reconcile.FEATURE)
+    return {"items": reconcile.list_runs(conn, user=user, business_date=business_date or vn_date(now))}
+
+
+@router.get("/reconcile/runs/{code}")
+def reconcile_run_detail(code: RunCode, request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    _guard(request, conn, user, reconcile.FEATURE)
+    return reconcile.get_run(conn, code, user=user)
+
+
+# ---------- WAA-02 sự cố vận tải ----------
+
+
+class IncidentIn(Body):
+    trip_code: str = Field(pattern=r"^TRP-\d{6}$")
+    description: str = Field(min_length=10, max_length=3000)
+
+
+@router.post("/incidents/analyze")
+def incident_analyze(body: IncidentIn, request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    now = _guard(request, conn, user, incident.FEATURE)
+    st = request.app.state
+    return incident.analyze(conn, core=st.core, gateway=st.gateway, user=user, trip_code=body.trip_code,
+                            description=body.description, settings=st.settings, now=now)
+
+
+# ---------- WAA-04 đề nghị thay đổi ----------
+
+
+class ChangeIn(Body):
+    order_code: str = Field(pattern=r"^ORD-\d{6}$")
+    description: str = Field(min_length=3, max_length=2000)
+    change_type: Literal["CANCEL", "RESCHEDULE", "CHANGE_ADDRESS", "CHANGE_CARGO", "CHANGE_LINES", "OTHER"] | None = None
+    new_start: datetime | None = None
+    new_end: datetime | None = None
+
+
+@router.post("/changes/analyze")
+def change_analyze(body: ChangeIn, request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    now = _guard(request, conn, user, change.FEATURE)
+    st = request.app.state
+    inp = body.model_dump()
+    for key in ("new_start", "new_end"):
+        if inp[key] is not None:
+            inp[key] = inp[key].isoformat()
+    return change.analyze(conn, core=st.core, gateway=st.gateway, user=user, inp=inp, settings=st.settings, now=now)
