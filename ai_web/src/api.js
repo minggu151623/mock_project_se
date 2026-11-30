@@ -54,4 +54,16 @@ export const ai = {
   analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
   reviewIntakeAction: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),
   reviewIntakeResult: (resultCode, body) => request(`/ai/intake/results/${resultCode}/review`, { method: 'PATCH', body }),
+  // Section 2 (AI2 – Trợ lý tri thức nghiệp vụ)
+  knowledgeQa: body => request('/ai/knowledge/qa', { method: 'POST', body }),
+  knowledgeTemplates: body => request('/ai/knowledge/templates', { method: 'POST', body }),
+  knowledgeContext: body => request('/ai/knowledge/context', { method: 'POST', body }),
+  knowledgeCompare: body => request('/ai/knowledge/compare', { method: 'POST', body }),
+  knowledgeDocuments: (includeNonActive = true) =>
+    request(`/ai/knowledge/documents?include_non_active=${includeNonActive ? 'true' : 'false'}`),
+  knowledgeIndex: () => request('/ai/knowledge/index'),
+  knowledgeIndexBuild: body => request('/ai/knowledge/index/build', { method: 'POST', body }),
+  knowledgeIndexActivate: body => request('/ai/knowledge/index/activate', { method: 'POST', body }),
+  activateComponentVersion: (feature, kind, version, reason) =>
+    request(`/ai/admin/features/${feature}/versions/${kind}/${version}/activate`, { method: 'POST', body: { reason } }),
 };
