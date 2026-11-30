@@ -1,0 +1,144 @@
+# Dịch vụ AI (Stage 2): phần nền tảng
+
+Dịch vụ AI chạy riêng, cạnh phần mềm Stage 1. Nó chỉ nói chuyện với core qua HTTP API, nên `backend/`, `frontend/` và `tests/` của Stage 1 giữ nguyên. Tắt dịch vụ này đi thì phần mềm vẫn chạy bình thường.
+
+```
+Trình duyệt ── :5174 ai_web ──┬── /api ──► core (backend/, :8765)   ◄── chỉ qua API, bằng token người dùng
+                              └── /ai  ──► ai_service (:8800) ──► ai_data/ai.db (DB riêng)
+```
+
+## Chạy trên máy
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt -r ai_service/requirements-dev.txt
+.venv/bin/python -m backend.seed_be3_dev
+```
+
+Mở 3 terminal:
+
+```bash
+.venv/bin/uvicorn backend.main:create_app --factory --port 8765
+```
+
+```bash
+.venv/bin/uvicorn ai_service.main:create_app --factory --port 8800
+```
+
+```bash
+cd ai_web && npm install && npm run dev
+```
+
+Mở http://localhost:5174, đăng nhập bằng tài khoản của core (dữ liệu mẫu: `sal1` / `Password@123`). Vào "Tóm tắt yêu cầu (mẫu)", nhập mã một yêu cầu đang `NEW` hoặc `CLARIFYING`.
+
+Không bật `DEV_AUTH=1` cho core khi chạy cùng dịch vụ AI. Dịch vụ AI xác thực bằng phiên thật.
+
+Tài liệu API: http://localhost:8800/docs
+
+## Test
+
+```bash
+.venv/bin/python -m pytest
+```
+
+```bash
+.venv/bin/python -m pytest ai_service/tests ai_eval/tests
+```
+
+```bash
+.venv/bin/python ai_service/scripts/check_core_untouched.py origin/main
+```
+
+- Lệnh 1 chạy toàn bộ test của core. Kết quả phải giữ nguyên như trước khi có AI.
+- Lệnh 2 chạy test của AI. Các test này dựng core thật trong cùng tiến trình, không giả lập API của core.
+- Lệnh 3 kiểm nhánh của bạn không đổi file nào của Stage 1. CI cũng chạy lệnh này cho mọi nhánh bắt đầu bằng `AI`.
+
+## Biến môi trường
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `AI_CORE_BASE_URL` | `http://127.0.0.1:8765` | Địa chỉ core |
+| `AI_DB_PATH` | `ai_data/ai.db` | DB riêng của AI |
+| `AI_LLM_PROVIDER` | `fake` | `fake`: chạy offline, không gửi dữ liệu ra ngoài. `gemini`: gọi Google Gemini |
+| `AI_LLM_MODEL` | `gemini-3.5-flash-lite` | Model khi dùng `gemini` |
+| `AI_GEMINI_API_KEY` | trống | API key của Gemini. Không đặt thì SDK đọc `GEMINI_API_KEY` hoặc `GOOGLE_API_KEY` |
+| `AI_LLM_PRICE_IN_PER_MTOK`, `AI_LLM_PRICE_OUT_PER_MTOK` | `300000`, `2500000` | Giá ước tính, micro-USD trên 1 triệu token, để theo dõi chi phí. Đổi model thì đổi giá |
+| `AI_LLM_TIMEOUT_S` | `8` | Timeout mỗi lần gọi model (AI-NFR-03) |
+| `AI_REQUESTS_PER_MINUTE` | `20` | Giới hạn mỗi người, mỗi tính năng |
+| `AI_DAILY_TOKENS_PER_USER` | `200000` | Ngân sách token mỗi người mỗi ngày (giờ Việt Nam) |
+| `AI_MAX_AGENT_STEPS` | `10` | Số bước tối đa của Agent |
+| `AI_PENDING_TTL_MINUTES` | `30` | Hạn xác nhận một đề xuất ghi |
+| `AI_SVC_USERNAME`, `AI_SVC_PASSWORD` | trống | Tài khoản dịch vụ cho job nền |
+
+Khi có API key, dùng Gemini thật theo 3 bước:
+
+1. Cài thêm `ai_service/requirements-gemini.txt` (SDK `google-genai`).
+2. Đặt `AI_LLM_PROVIDER=gemini`.
+3. Đặt `AI_GEMINI_API_KEY` trong `.env` (đã nằm trong `.gitignore`) hoặc trong biến môi trường. Không commit key.
+
+Provider này:
+- yêu cầu Gemini trả JSON đúng schema;
+- tắt retry của SDK, để dịch vụ AI tự quyết định retry và fallback;
+- coi kết quả bị bộ lọc an toàn của Google chặn là "từ chối", rồi trả thông báo fallback.
+
+## Những gì nền tảng lo sẵn
+
+| Module | Việc | Yêu cầu |
+|---|---|---|
+| `auth.py` | Lấy người dùng qua `GET /api/auth/me` của core. Token chỉ giữ trong bộ nhớ | AI-NFR-01, 05 |
+| `core_client.py` | Gọi core: timeout, retry giới hạn cho GET, circuit breaker, danh sách ghi cho phép | AI-NFR-02 |
+| `limits.py` | Kill switch, vai trò, số request/phút, ngân sách token/ngày | AI-NFR-06, 07 |
+| `llm.py` | Che dữ liệu cá nhân, bọc dữ liệu chống prompt injection, output theo schema, ghi token/chi phí | AI-NFR-01, 05, 08 |
+| `store.py` | Kết quả kèm phiên bản, feedback chỉ thêm, bật/tắt và rollback phiên bản, báo cáo mức dùng | AI-NFR-01, 04, 07 |
+| `pending.py` | Đề xuất ghi: preview trước/sau, người xác nhận, hạn dùng, Idempotency-Key, không ghi hai lần | Hợp đồng Agent |
+| `agent/runtime.py` | Runtime Agent: tool cố định, quyền, giới hạn bước, retry, timeout, trace, tiếp tục sau lỗi | WAA-01→05 |
+| `jobs.py`, `batch.py` | Job nền không chạy trùng; tài khoản dịch vụ tự đăng nhập lại | AI-NFR-03 |
+| `ai_eval/` | Metric (macro F1, field F1, recall@k, precision@k, confusion matrix) và runner ghi báo cáo theo phiên bản | AI-NFR-09 |
+| `ai_web/src/components/` | Duyệt kết quả, so sánh trước/sau, xác nhận ghi, trích dẫn, trace, thông báo fallback | AI-NFR-02, 04 |
+
+## Thêm một tính năng (AI2→AI5)
+
+Làm theo tính năng mẫu `demo_request_summary` (`demo.py`, `api_demo.py`, `ai_web/src/pages/DemoSummary.jsx`).
+
+1. **Đăng ký** trong `features.py`: tên, tiêu đề, phần sở hữu, vai trò được dùng, mức tự động hóa.
+2. **Viết logic** trong module riêng, ví dụ `ai_service/intake/normalize.py`:
+   - Đọc core bằng `core.get(core_path("/api/...", code), user.token)`.
+   - Số tiền, tồn, lịch, trạng thái, trường còn thiếu: tính bằng code, không hỏi model.
+   - Gọi model bằng `gateway.generate(...)`. Dữ liệu từ khách, tài liệu hay chứng từ đưa vào `untrusted`, không ghép thẳng vào `task`. Output là model pydantic có `extra="forbid"`.
+   - Lưu bằng `store.record_result(...)`.
+   - Cần ghi vào core thì gọi `pending.propose(...)`, không gọi core trực tiếp.
+3. **Router** `api_<phần>.py`: gọi `limiter.guard(conn, user, FEATURE, now)` đầu tiên, rồi gọi module. Thêm `include_router` vào `main.py`.
+4. **FakeProvider**: đăng ký một handler cho tính năng trong `main.py`, để dev và test chạy offline.
+5. **Màn hình**: thêm trang vào `ai_web/src/pages/` và khai báo trong `PAGES` của `App.jsx`. Dùng `ReviewPanel`, `PendingActionCard`, `FallbackNotice`.
+6. **Test** trong `ai_service/tests/test_<phần>.py`. Tối thiểu:
+   - tắt tính năng thì trả `AI_FEATURE_DISABLED`;
+   - vai trò không có quyền bị chặn;
+   - output sai schema thì có fallback;
+   - không đọc được dữ liệu trái quyền (core trả 403);
+   - mỗi quy tắc nghiệp vụ có một test cho trường hợp sai.
+7. **Eval** trong `ai_eval/<phần>/`: tập case JSONL, hàm `predict`, hàm `score`, kèm baseline không dùng ML.
+
+### Ghi vào core
+
+Danh sách endpoint được ghi nằm ở `WRITE_ALLOWLIST` trong `core_client.py`. Hiện chỉ có 2 endpoint:
+
+- `POST /api/sales/requests`: tạo yêu cầu nội bộ đã được SAL xác nhận;
+- `PATCH /api/sales/requests/{code}`: chỉ các trường `clarification`, `status=CLARIFYING` và `version`.
+
+Muốn thêm endpoint thì phải hỏi cả nhóm và thêm test trong `test_guards.py`. Không được thêm các thao tác mà tài liệu cấm AI tự làm: báo giá, chấp thuận, tạo hay hủy đơn, duyệt phụ phí, thu tiền, đăng phiếu kho, đổi lịch xe.
+
+### Agent
+
+```python
+runner = AgentRunner("waa01_intake", [tool_a, tool_b], max_steps=settings.max_agent_steps)
+trace = runner.run(conn, core=core, user=user, subject_ref=request_code, policy=policy,
+                   now=now, settings=settings, gateway=gateway)
+```
+
+- Tool `READ` chỉ đọc.
+- Tool `PROPOSE_WRITE` chỉ được gọi `ctx.propose_write(...)`.
+- Policy là `ScriptedPolicy` cho luồng cố định. Cũng có thể viết policy dùng model để chọn bước, nhưng chỉ chọn được trong danh sách tool đã khai báo.
+
+## Còn thiếu ở core
+
+Xem `GAPS.md`. Gặp thiếu sót mới thì ghi vào đó, không sửa core.

@@ -1,0 +1,46 @@
+// Gọi core (/api) và dịch vụ AI (/ai) qua cùng origin. Lỗi luôn có dạng {error: {code, message, details}}.
+
+export class ApiError extends Error {
+  constructor(status, error) {
+    super(error?.message || `Yêu cầu thất bại (${status})`);
+    this.status = status;
+    this.code = error?.code;
+    this.details = error?.details || {};
+  }
+
+  // Lỗi AI có details.fallback = "MANUAL": người dùng vẫn làm tiếp được bằng tay.
+  get isFallback() {
+    return this.details?.fallback === 'MANUAL';
+  }
+}
+
+export async function request(path, { method = 'GET', body } = {}) {
+  const response = await fetch(path, {
+    method,
+    credentials: 'include',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const isJson = (response.headers.get('content-type') || '').includes('application/json');
+  const data = isJson ? await response.json() : null;
+  if (!response.ok) throw new ApiError(response.status, data?.error);
+  return data;
+}
+
+export const core = {
+  login: (username, password) => request('/api/auth/login', { method: 'POST', body: { username, password } }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+};
+
+export const ai = {
+  me: () => request('/ai/me'),
+  feedback: (code, body) => request(`/ai/results/${code}/feedback`, { method: 'POST', body }),
+  action: code => request(`/ai/pending-actions/${code}`),
+  confirm: code => request(`/ai/pending-actions/${code}/confirm`, { method: 'POST' }),
+  reject: code => request(`/ai/pending-actions/${code}/reject`, { method: 'POST' }),
+  trace: code => request(`/ai/traces/${code}`),
+  adminFeatures: () => request('/ai/admin/features'),
+  toggleFeature: (name, enabled, reason) =>
+    request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
+  demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
+};

@@ -1,0 +1,177 @@
+-- Dữ liệu riêng của dịch vụ AI. Không dùng chung file với DB của core.
+-- Mọi bản ghi gắn với hồ sơ core bằng mã nghiệp vụ (REQ-…, ORD-…, TRP-…), không bằng khóa ngoại.
+
+CREATE TABLE IF NOT EXISTS ai_codes (
+    prefix TEXT PRIMARY KEY,
+    last_value INTEGER NOT NULL
+);
+
+-- Bật/tắt từng tính năng (kill switch, AI-NFR-07). Dòng không có thì dùng mặc định trong config.
+CREATE TABLE IF NOT EXISTS feature_flags (
+    feature TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    reason TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Phiên bản prompt/model/index/rule theo tính năng. Mỗi (feature, kind) có tối đa một bản ACTIVE.
+-- Rollback = kích hoạt lại bản cũ, không sửa release ứng dụng (AI-NFR-07).
+CREATE TABLE IF NOT EXISTS component_versions (
+    id INTEGER PRIMARY KEY,
+    feature TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('PROMPT', 'MODEL', 'INDEX', 'RULE', 'PIPELINE')),
+    version TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    eval_report TEXT,
+    active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (feature, kind, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_component_active
+    ON component_versions(feature, kind) WHERE active = 1;
+
+-- Kết quả AI (AI-NFR-01): lưu phiên bản, thời gian, tham chiếu đầu vào, người dùng.
+-- Không lưu token, secret hay toàn bộ dữ liệu nhạy cảm.
+CREATE TABLE IF NOT EXISTS ai_results (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    feature TEXT NOT NULL,
+    subject_ref TEXT NOT NULL,
+    subject_version INTEGER,
+    username TEXT NOT NULL,
+    versions_json TEXT NOT NULL,
+    input_ref_json TEXT NOT NULL,
+    output_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PROPOSED'
+        CHECK (status IN ('PROPOSED', 'ACCEPTED', 'EDITED', 'REJECTED')),
+    result_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ai_results_subject ON ai_results(feature, subject_ref);
+
+-- Feedback gắn với phiên bản kết quả (AI-NFR-04). Chỉ thêm, không sửa, không xóa.
+CREATE TABLE IF NOT EXISTS ai_feedback (
+    id INTEGER PRIMARY KEY,
+    result_code TEXT NOT NULL REFERENCES ai_results(code),
+    result_version INTEGER NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('ACCEPT', 'EDIT', 'REJECT')),
+    corrected_json TEXT,
+    comment TEXT,
+    username TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_ai_feedback_no_update BEFORE UPDATE ON ai_feedback
+BEGIN SELECT RAISE(ABORT, 'ai_feedback là bản ghi chỉ thêm'); END;
+CREATE TRIGGER IF NOT EXISTS trg_ai_feedback_no_delete BEFORE DELETE ON ai_feedback
+BEGIN SELECT RAISE(ABORT, 'ai_feedback là bản ghi chỉ thêm'); END;
+
+-- Trace của Agent/pipeline: đủ để audit, không lưu chain-of-thought.
+CREATE TABLE IF NOT EXISTS ai_traces (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    feature TEXT NOT NULL,
+    subject_ref TEXT NOT NULL,
+    username TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('RUNNING', 'DONE', 'NEED_USER', 'LIMIT_REACHED',
+                                            'FAILED', 'DISABLED')),
+    stop_reason TEXT,
+    state_json TEXT NOT NULL DEFAULT '{}',
+    steps_used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ai_traces_subject ON ai_traces(feature, subject_ref, username);
+
+CREATE TABLE IF NOT EXISTS ai_trace_steps (
+    id INTEGER PRIMARY KEY,
+    trace_code TEXT NOT NULL REFERENCES ai_traces(code),
+    seq INTEGER NOT NULL,
+    tool TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('OK', 'ERROR', 'TIMEOUT', 'DENIED', 'INVALID')),
+    result_summary TEXT,
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    attempt INTEGER NOT NULL DEFAULT 1,
+    duration_ms INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (trace_code, seq)
+);
+
+-- Hành động ghi vào core luôn qua đây: preview trước/sau, người xác nhận, hạn dùng.
+-- Mã hành động là Idempotency-Key gửi sang core.
+CREATE TABLE IF NOT EXISTS pending_actions (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    feature TEXT NOT NULL,
+    subject_ref TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    before_json TEXT NOT NULL,
+    after_json TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    approver TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'EXECUTING', 'EXECUTED', 'FAILED', 'OUTCOME_UNKNOWN',
+                          'REJECTED', 'EXPIRED')),
+    result_json TEXT,
+    error_json TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_pending_actions_approver ON pending_actions(approver, status);
+
+-- Job nền: cùng job_key chỉ có một job đang chạy hoặc chờ (AI-NFR-03).
+CREATE TABLE IF NOT EXISTS ai_jobs (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    job_key TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    result_json TEXT,
+    error TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_jobs_active
+    ON ai_jobs(kind, job_key) WHERE status IN ('QUEUED', 'RUNNING');
+
+-- Mức dùng model cho giới hạn ngân sách (AI-NFR-06) và báo cáo chất lượng (MAA-05).
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id INTEGER PRIMARY KEY,
+    feature TEXT NOT NULL,
+    username TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
+    output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
+    cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0),
+    latency_ms INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('OK', 'INVALID_OUTPUT', 'REFUSED', 'ERROR', 'TIMEOUT')),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_llm_usage_user_day ON llm_usage(username, created_at);
+
+-- Nhật ký thay đổi cấu hình AI (bật/tắt, đổi phiên bản). Chỉ thêm.
+CREATE TABLE IF NOT EXISTS ai_audit (
+    id INTEGER PRIMARY KEY,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    before_json TEXT,
+    after_json TEXT,
+    reason TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_ai_audit_no_update BEFORE UPDATE ON ai_audit
+BEGIN SELECT RAISE(ABORT, 'ai_audit là bản ghi chỉ thêm'); END;
+CREATE TRIGGER IF NOT EXISTS trg_ai_audit_no_delete BEFORE DELETE ON ai_audit
+BEGIN SELECT RAISE(ABORT, 'ai_audit là bản ghi chỉ thêm'); END;

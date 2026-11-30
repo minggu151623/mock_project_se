@@ -1,0 +1,4 @@
+{"id": "c1", "group": "website", "input": {"text": "Cần chở 2 tấn gạo từ Cát Lái về Bình Dương"}, "expected": {"service_type": "TRANSPORT"}}
+{"id": "c2", "group": "website", "input": {"text": "Thuê xe tải 5 tấn 3 ngày"}, "expected": {"service_type": "RENTAL"}}
+{"id": "c3", "group": "phone", "input": {"text": "Gửi kho 20 pallet trong 1 tuần"}, "expected": {"service_type": "WAREHOUSE"}}
+{"id": "c4", "group": "phone", "input": {"text": "Báo giá giúp em"}, "expected": {"service_type": "UNKNOWN"}}
