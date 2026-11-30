@@ -11,7 +11,7 @@ function fromText(original, text) {
   return Array.isArray(original) ? text.split('\n').map(s => s.trim()).filter(Boolean) : text;
 }
 
-export default function ReviewPanel({ result, labels = {}, editable, onUpdated }) {
+export default function ReviewPanel({ result, labels = {}, editable, onUpdated, onEdit }) {
   const fields = editable || Object.keys(result.output).filter(k => typeof result.output[k] === 'string'
     || Array.isArray(result.output[k]));
   const [mode, setMode] = useState('view');
@@ -33,6 +33,11 @@ export default function ReviewPanel({ result, labels = {}, editable, onUpdated }
       const corrected = decision === 'EDIT'
         ? Object.fromEntries(fields.map(f => [f, fromText(result.output[f], draft[f])]))
         : undefined;
+      if (decision === 'EDIT' && onEdit) {
+        await onEdit(corrected);
+        setMode('view');
+        return;
+      }
       const updated = await ai.feedback(result.code, {
         decision, result_version: result.result_version, corrected, comment: comment || undefined,
       });
