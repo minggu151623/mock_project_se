@@ -81,6 +81,13 @@ Provider này:
 - tắt retry của SDK, để dịch vụ AI tự quyết định retry và fallback;
 - coi kết quả bị bộ lọc an toàn của Google chặn là "từ chối", rồi trả thông báo fallback.
 
+## AI1 — Tiếp nhận và hiểu yêu cầu khách hàng
+
+AI1 đăng ký tính năng `ai1_customer_intake` dành cho vai trò SAL, tại `POST /ai/intake/analyze`. Trang **Tiếp nhận yêu cầu khách hàng** cho phép dán nội dung website/điện thoại/email, nhập thông tin liên hệ do SAL xác nhận và tùy chọn mã hồ sơ cần làm rõ.
+
+Luồng này bao gồm chuẩn hóa có đối chiếu đoạn gốc (SRI-01), phân loại dịch vụ/ý định (SRI-03), trích xuất field kèm nguồn và confidence (SRI-04), cùng câu hỏi và tóm tắt bàn giao (SRI-05). Các trường thiếu được tính theo schema trong code. Thông tin liên hệ không gửi tới model. Khi tạo yêu cầu mới, tất cả field bắt buộc cần confidence tối thiểu 0.90; thao tác ghi chỉ xuất hiện dưới dạng pending action để SAL xác nhận. Hồ sơ hiện hữu chỉ được ghi phần làm rõ qua endpoint PATCH trong allowlist.
+
+Hướng dẫn và baseline ở `ai_eval/ai1/README.md`. Dữ liệu smoke trong repo không thay cho tập nghiệm thu được SAL/Process Owner duyệt.
 ## Những gì nền tảng lo sẵn
 
 | Module | Việc | Yêu cầu |
