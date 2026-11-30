@@ -16,7 +16,7 @@ def test_invalid_token_is_rejected_by_core(ai):
 def test_me_lists_only_features_for_user_roles(ai, login):
     sal = ai.get("/ai/me", headers=login("sal1")).json()
     assert sal["username"] == "sal1" and sal["roles"] == ["SAL"]
-    assert [f["name"] for f in sal["features"]] == ["demo_request_summary"]
+    assert [f["name"] for f in sal["features"]] == ["demo_request_summary", "ai1_customer_intake"]
     assert ai.get("/ai/me", headers=login("dsp1")).json()["features"] == []
 
 
