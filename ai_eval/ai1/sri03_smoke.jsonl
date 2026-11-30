@@ -1,0 +1,12 @@
+{"id":"sri03-01","group":"transport","input":{"text":"Cần vận chuyển hàng từ cảng về kho."},"expected":{"service_type":"TRANSPORT"}}
+{"id":"sri03-02","group":"transport","input":{"text":"Nhờ lấy hàng và giao tận nơi."},"expected":{"service_type":"TRANSPORT"}}
+{"id":"sri03-03","group":"transport","input":{"text":"Báo giá chở hàng máy móc ngày mai."},"expected":{"service_type":"TRANSPORT"}}
+{"id":"sri03-04","group":"rental","input":{"text":"Tôi cần thuê xe tải 2 tấn trong một ngày."},"expected":{"service_type":"RENTAL"}}
+{"id":"sri03-05","group":"rental","input":{"text":"Cho thuê xe tải theo tháng."},"expected":{"service_type":"RENTAL"}}
+{"id":"sri03-06","group":"rental","input":{"text":"Cần mượn xe tải để chuyển thiết bị."},"expected":{"service_type":"RENTAL"}}
+{"id":"sri03-07","group":"warehouse","input":{"text":"Cần lưu kho hàng trong hai tuần."},"expected":{"service_type":"WAREHOUSE"}}
+{"id":"sri03-08","group":"warehouse","input":{"text":"Đăng ký nhập kho lô hàng vào thứ sáu."},"expected":{"service_type":"WAREHOUSE"}}
+{"id":"sri03-09","group":"warehouse","input":{"text":"Nhờ xuất kho 12 kiện hàng."},"expected":{"service_type":"WAREHOUSE"}}
+{"id":"sri03-10","group":"ambiguous","input":{"text":"Cần hỗ trợ dịch vụ cho lô hàng."},"expected":{"service_type":"UNKNOWN"}}
+{"id":"sri03-11","group":"ambiguous","input":{"text":"Xin tư vấn dịch vụ phù hợp."},"expected":{"service_type":"UNKNOWN"}}
+{"id":"sri03-12","group":"ambiguous","input":{"text":"Tôi muốn trao đổi về hợp tác."},"expected":{"service_type":"UNKNOWN"}}

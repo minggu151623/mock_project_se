@@ -3,11 +3,13 @@ import { ai, core } from './api.js';
 import AdminFeatures from './pages/AdminFeatures.jsx';
 import DemoSummary from './pages/DemoSummary.jsx';
 import Home from './pages/Home.jsx';
+import CustomerIntake from './pages/CustomerIntake.jsx';
 import Login from './pages/Login.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
   demo_request_summary: { title: 'Tóm tắt yêu cầu (mẫu)', Component: DemoSummary },
+  ai1_customer_intake: { title: 'Tiếp nhận yêu cầu khách hàng', Component: CustomerIntake },
 };
 
 export default function App() {

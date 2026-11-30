@@ -43,4 +43,6 @@ export const ai = {
   toggleFeature: (name, enabled, reason) =>
     request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
+  analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
+  correctIntakeFields: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/fields`, { method: 'PATCH', body }),
 };

@@ -53,3 +53,11 @@ DEMO_REQUEST_SUMMARY = register(FeatureSpec(
     owner="AI1",
     roles=frozenset({"SAL", "MGR"}),
 ))
+
+
+AI1_INTAKE = register(FeatureSpec(
+    name="ai1_customer_intake",
+    title="Tiếp nhận và hiểu yêu cầu khách hàng",
+    owner="AI1",
+    roles=frozenset({"SAL"}),
+))

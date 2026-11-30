@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import api_demo, api_platform, demo
+from . import api_demo, api_intake, api_platform, demo, intake
 from .config import Settings
 from .core_client import CoreClient
 from .db import connect, init_db
@@ -43,6 +43,7 @@ def create_app(settings: Settings | None = None, *, core: CoreClient | None = No
     provider = provider or build_provider(settings)
     if isinstance(provider, FakeProvider):
         provider.handlers.setdefault(demo.FEATURE, demo.fake_handler)
+        provider.handlers.setdefault(intake.FEATURE, intake.fake_handler)
 
     app = FastAPI(title="Mock Project – Dịch vụ AI", version="0.1.0")
     app.state.settings = settings
@@ -76,4 +77,5 @@ def create_app(settings: Settings | None = None, *, core: CoreClient | None = No
 
     app.include_router(api_platform.router)
     app.include_router(api_demo.router)
+    app.include_router(api_intake.router)
     return app
