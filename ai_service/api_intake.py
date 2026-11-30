@@ -25,6 +25,12 @@ class CorrectPendingFieldsIn(Body):
     corrections: dict[str, Any]
 
 
+class ReviewIntakeIn(Body):
+    result_code: str = Field(pattern=r"^AIR-\d{6}$")
+    result_version: int = Field(ge=1)
+    corrections: dict[str, Any]
+
+
 @router.patch("/pending-actions/{action_code}/fields")
 def correct_pending_fields(action_code: str, body: CorrectPendingFieldsIn, request: Request,
                            user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
@@ -34,6 +40,30 @@ def correct_pending_fields(action_code: str, body: CorrectPendingFieldsIn, reque
     return intake.correct_pending_fields(
         conn, action_code=action_code, result_code=body.result_code,
         result_version=body.result_version, corrections=body.corrections, user=user, now=now,
+    )
+
+
+@router.patch("/pending-actions/{action_code}/review")
+def review_intake(action_code: str, body: ReviewIntakeIn, request: Request,
+                  user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    state = request.app.state
+    now = now_of(request)
+    state.limiter.guard(conn, user, intake.FEATURE, now)
+    return intake.correct_intake_review(
+        conn, action_code=action_code, result_code=body.result_code,
+        result_version=body.result_version, corrections=body.corrections, user=user, now=now,
+    )
+
+
+@router.patch("/results/{result_code}/review")
+def review_result(result_code: str, body: ReviewIntakeIn, request: Request,
+                  user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
+    state = request.app.state
+    now = now_of(request)
+    state.limiter.guard(conn, user, intake.FEATURE, now)
+    return intake.correct_intake_review(
+        conn, action_code=None, result_code=result_code, result_version=body.result_version,
+        corrections=body.corrections, user=user, now=now,
     )
 
 @router.post("/analyze")

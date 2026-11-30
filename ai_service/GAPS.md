@@ -2,6 +2,12 @@
 
 Core giữ nguyên, không sửa. File này ghi lại các giới hạn đã gặp, để nhóm biết khi thiết kế tính năng và để đề xuất cho giai đoạn sau.
 
+## Trạng thái SRI ở lớp dịch vụ AI
+
+- SAL có thể lưu bản review mới cho nội dung chuẩn hóa, nhãn dịch vụ/ý định và field trích xuất; bản kết quả trước vẫn giữ nguyên output.
+- Câu hỏi dịch vụ `UNKNOWN` được giữ bắt buộc. Câu hỏi gắn với field hiện có cũng được giữ để SAL xử lý điểm mâu thuẫn; SAL có thể xác nhận gợi ý liên hệ kèm đoạn nguồn.
+- Test hiện có là smoke/regression test cho logic và luồng API, không phải đánh giá nghiệm thu. Chưa có bộ 100/50 case được SAL/Process Owner gắn nhãn; vì vậy chưa kết luận Macro F1 ≥ 0,85, F1 từng field hoặc độ bao phủ câu hỏi.
+
 | # | Thiếu ở core | Ảnh hưởng | Cách làm hiện tại | Đề xuất sau này |
 |---|---|---|---|---|
 | 1 | `POST /api/sales/requests` không dùng `Idempotency-Key` | Gửi lại sau timeout có thể tạo hai yêu cầu | `pending_action` chỉ gửi một lần. Timeout thì ghi `OUTCOME_UNKNOWN`, người dùng tự kiểm trên cổng nội bộ trước khi làm lại | Core dùng `idempotent_write` cho endpoint này |
