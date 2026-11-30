@@ -16,8 +16,17 @@ def test_invalid_token_is_rejected_by_core(ai):
 def test_me_lists_only_features_for_user_roles(ai, login):
     sal = ai.get("/ai/me", headers=login("sal1")).json()
     assert sal["username"] == "sal1" and sal["roles"] == ["SAL"]
-    assert [f["name"] for f in sal["features"]] == ["demo_request_summary"]
-    assert ai.get("/ai/me", headers=login("dsp1")).json()["features"] == []
+    # Danh sách lấy từ registry, để mỗi phần thêm tính năng không phải sửa test này.
+    from ai_service.features import FEATURES
+
+    def expected(roles):
+        return [f.name for f in FEATURES.values() if f.roles & roles]
+
+    assert [f["name"] for f in sal["features"]] == expected({"SAL"})
+    assert "demo_request_summary" in expected({"SAL"})
+    dsp = [f["name"] for f in ai.get("/ai/me", headers=login("dsp1")).json()["features"]]
+    assert dsp == expected({"DSP"}) and "demo_request_summary" not in dsp
+    assert ai.get("/ai/me", headers=login("adm1")).json()["features"] == []
 
 
 def test_session_cookie_from_core_login_works(ai, core_http):

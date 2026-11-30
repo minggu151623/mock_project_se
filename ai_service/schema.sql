@@ -175,3 +175,78 @@ CREATE TRIGGER IF NOT EXISTS trg_ai_audit_no_update BEFORE UPDATE ON ai_audit
 BEGIN SELECT RAISE(ABORT, 'ai_audit là bản ghi chỉ thêm'); END;
 CREATE TRIGGER IF NOT EXISTS trg_ai_audit_no_delete BEFORE DELETE ON ai_audit
 BEGIN SELECT RAISE(ABORT, 'ai_audit là bản ghi chỉ thêm'); END;
+
+-- ===================== AI5: WAA-05 đối soát cuối ngày =====================
+-- Mỗi lần chạy là một snapshot: thời điểm, phiên bản rule, trạng thái từng nguồn dữ liệu.
+CREATE TABLE IF NOT EXISTS waa_recon_runs (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    business_date TEXT NOT NULL,
+    username TEXT NOT NULL,
+    roles TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    trace_code TEXT,
+    status TEXT NOT NULL CHECK (status IN ('COMPLETE', 'PARTIAL')),
+    sources_json TEXT NOT NULL,
+    counts_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_waa_recon_runs_no_update BEFORE UPDATE ON waa_recon_runs
+BEGIN SELECT RAISE(ABORT, 'waa_recon_runs là snapshot chỉ thêm'); END;
+CREATE TRIGGER IF NOT EXISTS trg_waa_recon_runs_no_delete BEFORE DELETE ON waa_recon_runs
+BEGIN SELECT RAISE(ABORT, 'waa_recon_runs là snapshot chỉ thêm'); END;
+
+-- Ngoại lệ: một (ngày, rule, mã hồ sơ) chỉ có một dòng. Chạy lại không tạo trùng.
+CREATE TABLE IF NOT EXISTS waa_recon_issues (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    business_date TEXT NOT NULL,
+    rule_code TEXT NOT NULL,
+    ref_code TEXT NOT NULL,
+    owner_role TEXT NOT NULL CHECK (owner_role IN ('SAL', 'DSP', 'WHS', 'FIN', 'MGR')),
+    severity TEXT NOT NULL CHECK (severity IN ('HIGH', 'MEDIUM', 'LOW')),
+    blocks_close INTEGER NOT NULL CHECK (blocks_close IN (0, 1)),
+    title TEXT NOT NULL,
+    detail_json TEXT NOT NULL,
+    screen TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'DONE', 'NOT_AN_ISSUE', 'CLEARED')),
+    first_run_code TEXT NOT NULL,
+    last_run_code TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    closed_by TEXT,
+    closed_at TEXT,
+    close_note TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (business_date, rule_code, ref_code)
+);
+CREATE INDEX IF NOT EXISTS ix_waa_recon_issues_day ON waa_recon_issues(business_date, owner_role, status);
+
+-- Lịch sử xử lý từng ngoại lệ, chỉ thêm.
+CREATE TABLE IF NOT EXISTS waa_recon_issue_events (
+    id INTEGER PRIMARY KEY,
+    issue_code TEXT NOT NULL REFERENCES waa_recon_issues(code),
+    action TEXT NOT NULL,
+    from_status TEXT,
+    to_status TEXT NOT NULL,
+    note TEXT,
+    username TEXT NOT NULL,
+    run_code TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_waa_recon_events_no_update BEFORE UPDATE ON waa_recon_issue_events
+BEGIN SELECT RAISE(ABORT, 'waa_recon_issue_events là bản ghi chỉ thêm'); END;
+CREATE TRIGGER IF NOT EXISTS trg_waa_recon_events_no_delete BEFORE DELETE ON waa_recon_issue_events
+BEGIN SELECT RAISE(ABORT, 'waa_recon_issue_events là bản ghi chỉ thêm'); END;
+
+-- ===================== AI5: WAA-04 phân tích đề nghị thay đổi =====================
+-- Cùng người, cùng đơn, cùng nội dung thay đổi và cùng phiên bản dữ liệu thì trả lại kết quả cũ.
+CREATE TABLE IF NOT EXISTS waa_change_analyses (
+    id INTEGER PRIMARY KEY,
+    input_hash TEXT NOT NULL,
+    username TEXT NOT NULL,
+    order_code TEXT NOT NULL,
+    result_code TEXT NOT NULL REFERENCES ai_results(code),
+    created_at TEXT NOT NULL,
+    UNIQUE (username, input_hash)
+);

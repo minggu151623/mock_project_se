@@ -139,6 +139,18 @@ trace = runner.run(conn, core=core, user=user, subject_ref=request_code, policy=
 - Tool `PROPOSE_WRITE` chỉ được gọi `ctx.propose_write(...)`.
 - Policy là `ScriptedPolicy` cho luồng cố định. Cũng có thể viết policy dùng model để chọn bước, nhưng chỉ chọn được trong danh sách tool đã khai báo.
 
+## AI5 – Agent theo quy trình (Section 5)
+
+Ba Agent dùng chung `agent/runtime.py`. Cả ba chỉ đọc core bằng token người dùng, không có tool ghi, không tạo `pending_action`. Mọi kết luận, số tiền, xung đột lịch do rule (code) tính; model chỉ trích dữ kiện, tóm tắt và viết nháp. Model lỗi hoặc viết sai thì dùng bản dựng bằng code.
+
+| Tính năng | Vai trò | Endpoint | Việc |
+|---|---|---|---|
+| `waa05_daily_reconcile` (WAA-05) | DSP, WHS, FIN, SAL, MGR | `POST /ai/waa/reconcile/run`, `GET /ai/waa/reconcile/issues`, `POST /ai/waa/reconcile/issues/{code}/close`, `GET /ai/waa/reconcile/runs` | 20 rule đối soát; mỗi lần chạy lưu snapshot (giờ, phiên bản rule, trạng thái từng nguồn); ngoại lệ khóa theo (ngày, rule, mã hồ sơ) nên chạy lại không trùng; người phụ trách đóng từng mục |
+| `waa02_incident_assist` (WAA-02) | DSP, MGR | `POST /ai/waa/incidents/analyze` | Mức độ và người nhận việc theo rule (model chỉ được nâng mức), dữ kiện có đoạn nguồn, dữ liệu thiếu, checklist có trích dẫn, biên bản nháp theo TPL-TRN-001, thông báo nháp đã lọc cam kết |
+| `waa04_change_analysis` (WAA-04) | SAL, MGR | `POST /ai/waa/changes/analyze` | Ma trận trạng thái: làm được / bị chặn / cần ngoại lệ, kèm BR áp dụng, ảnh hưởng (số liệu từ API), lựa chọn và việc cần người có quyền; cùng đầu vào và cùng phiên bản dữ liệu thì trả lại kết quả cũ |
+
+Code ở `ai_service/waa/`, màn hình ở `ai_web/src/pages/DailyReconcile.jsx`, `IncidentAssist.jsx`, `ChangeAnalysis.jsx`, eval ở `ai_eval/ai5/`.
+
 ## Còn thiếu ở core
 
 Xem `GAPS.md`. Gặp thiếu sót mới thì ghi vào đó, không sửa core.

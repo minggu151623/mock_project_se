@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ai, core } from './api.js';
 import AdminFeatures from './pages/AdminFeatures.jsx';
+import ChangeAnalysis from './pages/ChangeAnalysis.jsx';
+import DailyReconcile from './pages/DailyReconcile.jsx';
+import IncidentAssist from './pages/IncidentAssist.jsx';
 import DemoSummary from './pages/DemoSummary.jsx';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
@@ -8,6 +11,9 @@ import Login from './pages/Login.jsx';
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
   demo_request_summary: { title: 'Tóm tắt yêu cầu (mẫu)', Component: DemoSummary },
+  waa05_daily_reconcile: { title: 'Đối soát cuối ngày', Component: DailyReconcile },
+  waa02_incident_assist: { title: 'Hỗ trợ xử lý sự cố', Component: IncidentAssist },
+  waa04_change_analysis: { title: 'Phân tích đề nghị thay đổi', Component: ChangeAnalysis },
 };
 
 export default function App() {
@@ -49,7 +55,7 @@ export default function App() {
       <main className="content">
         {page === 'home' && <Home me={me} onOpen={setPage} />}
         {page === 'admin' && isAdmin && <AdminFeatures />}
-        {current && <current.Component />}
+        {current && <current.Component me={me} />}
       </main>
     </div>
   );

@@ -53,3 +53,29 @@ DEMO_REQUEST_SUMMARY = register(FeatureSpec(
     owner="AI1",
     roles=frozenset({"SAL", "MGR"}),
 ))
+
+
+# ---------- AI5: Trợ lý và Agent theo quy trình (Section 5) ----------
+# Cả ba Agent chỉ đọc core bằng token người dùng và chuẩn bị việc; không ghi vào core.
+
+WAA05_DAILY_RECONCILE = register(FeatureSpec(
+    name="waa05_daily_reconcile",
+    title="Đối soát cuối ngày",
+    owner="AI5",
+    roles=frozenset({"DSP", "WHS", "FIN", "SAL", "MGR"}),
+    max_agent_steps=12,
+))
+
+WAA02_INCIDENT_ASSIST = register(FeatureSpec(
+    name="waa02_incident_assist",
+    title="Hỗ trợ xử lý sự cố vận tải",
+    owner="AI5",
+    roles=frozenset({"DSP", "MGR"}),
+))
+
+WAA04_CHANGE_ANALYSIS = register(FeatureSpec(
+    name="waa04_change_analysis",
+    title="Phân tích đề nghị thay đổi",
+    owner="AI5",
+    roles=frozenset({"SAL", "MGR"}),
+))
