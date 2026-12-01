@@ -88,3 +88,36 @@ AI1_INTAKE = register(FeatureSpec(
     owner="AI1",
     roles=frozenset({"SAL"}),
 ))
+
+# Section 2 (AI2 – Vũ): Trợ lý tri thức nghiệp vụ (OKA-01..04). Chỉ đọc, không ghi vào core.
+AI2_KNOWLEDGE_QA = register(FeatureSpec(
+    name="ai2_knowledge_qa",
+    title="Hỏi đáp quy định & SOP (OKA-01)",
+    owner="AI2",
+    roles=ALL_ROLES,
+    automation_level="A0",
+))
+
+AI2_TEMPLATE_FINDER = register(FeatureSpec(
+    name="ai2_template_finder",
+    title="Tìm biểu mẫu theo tình huống (OKA-02)",
+    owner="AI2",
+    roles=ALL_ROLES,
+    automation_level="A0",
+))
+
+AI2_RECORD_ASSISTANT = register(FeatureSpec(
+    name="ai2_record_assistant",
+    title="Trợ lý theo ngữ cảnh hồ sơ (OKA-04)",
+    owner="AI2",
+    roles=frozenset({"SAL", "DSP", "WHS", "FIN", "MGR"}),
+    automation_level="A0",
+))
+
+AI2_DOC_COMPARE = register(FeatureSpec(
+    name="ai2_doc_compare",
+    title="So sánh phiên bản tài liệu (OKA-03)",
+    owner="AI2",
+    roles=ALL_ROLES,
+    automation_level="A0",
+))

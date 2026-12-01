@@ -8,6 +8,10 @@ import DemoSummary from './pages/DemoSummary.jsx';
 import Home from './pages/Home.jsx';
 import CustomerIntake from './pages/CustomerIntake.jsx';
 import Login from './pages/Login.jsx';
+import DocCompare from './pages/knowledge/DocCompare.jsx';
+import KnowledgeQA from './pages/knowledge/KnowledgeQA.jsx';
+import RecordAssistant from './pages/knowledge/RecordAssistant.jsx';
+import TemplateFinder from './pages/knowledge/TemplateFinder.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
@@ -16,6 +20,10 @@ const PAGES = {
   waa02_incident_assist: { title: 'Hỗ trợ xử lý sự cố', Component: IncidentAssist },
   waa04_change_analysis: { title: 'Phân tích đề nghị thay đổi', Component: ChangeAnalysis },
   ai1_customer_intake: { title: 'Tiếp nhận yêu cầu khách hàng', Component: CustomerIntake },
+  ai2_knowledge_qa: { title: 'Hỏi đáp quy định (OKA-01)', Component: KnowledgeQA },
+  ai2_template_finder: { title: 'Tìm biểu mẫu (OKA-02)', Component: TemplateFinder },
+  ai2_record_assistant: { title: 'Trợ lý hồ sơ (OKA-04)', Component: RecordAssistant },
+  ai2_doc_compare: { title: 'So sánh phiên bản (OKA-03)', Component: DocCompare },
 };
 
 export default function App() {
