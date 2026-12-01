@@ -317,3 +317,39 @@ def test_reviewing_existing_request_keeps_patch_action_and_saves_handoff(ai, log
     assert updated.json()["result"]["output"]["handoff_summary"] == "Tóm tắt SAL đã sửa, gọi 0908 777 666."
     assert "0908 777 666" not in str(updated.json()["result"]["feedback"])
     assert ai.get(f"/ai/results/{original['code']}", headers=login("sal1")).json()["output"] == stored_original
+
+
+# ---------- Giờ không kèm múi giờ hiểu là giờ Việt Nam ----------
+
+from datetime import datetime, timezone
+
+from ai_service.intake import _priority, _same_field_value
+
+NOW = datetime(2026, 12, 1, 1, 0, tzinfo=timezone.utc)  # 08:00 ngày 01/12 giờ Việt Nam
+
+
+def _pickup(value):
+    return {"planned_pickup_at": ExtractedValue(value=value, confidence=0.95)}
+
+
+def test_priority_reads_naive_deadline_as_vietnam_time():
+    # 07:30 sáng mai giờ Việt Nam là còn 23,5 giờ; nếu hiểu là UTC thì thành 30,5 giờ.
+    assert _priority("Cần lấy hàng", NOW, _pickup("2026-12-02T07:30:00"))["reasons"] == ["DEADLINE_WITHIN_24_HOURS"]
+    assert _priority("Cần lấy hàng", NOW, _pickup("2026-12-03T07:30:00"))["reasons"] == ["DEADLINE_WITHIN_48_HOURS"]
+
+
+def test_priority_ignores_naive_deadline_already_passed_in_vietnam_time():
+    # 07:00 hôm nay giờ Việt Nam đã qua; nếu hiểu là UTC thì thành còn 6 giờ.
+    out = _priority("Cần lấy hàng", NOW, _pickup("2026-12-01T07:00:00"))
+    assert out == {"level": "NORMAL", "reasons": []}
+
+
+def test_naive_and_utc_times_are_compared_on_vietnam_time():
+    # 08:00 giờ Việt Nam là 01:00Z, sớm hơn 03:00Z: không sai thứ tự.
+    fields = {
+        "requested_start": ExtractedValue(value="2026-12-02T08:00:00", confidence=0.95),
+        "requested_end": ExtractedValue(value="2026-12-02T03:00:00Z", confidence=0.95),
+    }
+    assert _date_order_conflicts(fields) == set()
+    assert _same_field_value("requested_start", "2026-12-02T08:00:00", "2026-12-02T01:00:00Z") is True
+    assert _same_field_value("requested_start", "2026-12-02T08:00:00", "2026-12-02T08:00:00Z") is False
