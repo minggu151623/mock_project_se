@@ -79,3 +79,12 @@ WAA04_CHANGE_ANALYSIS = register(FeatureSpec(
     owner="AI5",
     roles=frozenset({"SAL", "MGR"}),
 ))
+
+# ---------- AI1: Tiếp nhận và hiểu yêu cầu khách hàng (Section 1) ----------
+
+AI1_INTAKE = register(FeatureSpec(
+    name="ai1_customer_intake",
+    title="Tiếp nhận và hiểu yêu cầu khách hàng",
+    owner="AI1",
+    roles=frozenset({"SAL"}),
+))

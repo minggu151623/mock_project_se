@@ -6,6 +6,7 @@ import DailyReconcile from './pages/DailyReconcile.jsx';
 import IncidentAssist from './pages/IncidentAssist.jsx';
 import DemoSummary from './pages/DemoSummary.jsx';
 import Home from './pages/Home.jsx';
+import CustomerIntake from './pages/CustomerIntake.jsx';
 import Login from './pages/Login.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
@@ -14,6 +15,7 @@ const PAGES = {
   waa05_daily_reconcile: { title: 'Đối soát cuối ngày', Component: DailyReconcile },
   waa02_incident_assist: { title: 'Hỗ trợ xử lý sự cố', Component: IncidentAssist },
   waa04_change_analysis: { title: 'Phân tích đề nghị thay đổi', Component: ChangeAnalysis },
+  ai1_customer_intake: { title: 'Tiếp nhận yêu cầu khách hàng', Component: CustomerIntake },
 };
 
 export default function App() {
