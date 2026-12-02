@@ -50,6 +50,7 @@ class Settings:
     # Tài khoản dịch vụ cho job nền. ADM tạo trên màn ADM-02 của core.
     svc_username: str | None = field(default=None, repr=False)
     svc_password: str | None = field(default=None, repr=False)
+    maa02_run_at: str = "07:00"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -75,4 +76,5 @@ class Settings:
             pending_action_ttl_minutes=_int("AI_PENDING_TTL_MINUTES", cls.pending_action_ttl_minutes),
             svc_username=os.environ.get("AI_SVC_USERNAME"),
             svc_password=os.environ.get("AI_SVC_PASSWORD"),
+            maa02_run_at=os.environ.get("AI_MAA02_RUN_AT", cls.maa02_run_at),
         )

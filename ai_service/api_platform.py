@@ -87,7 +87,8 @@ def activate(name: str, kind: str, version: str, body: ActivateIn, request: Requ
 def usage(request: Request, days: int = Query(7, ge=1, le=90), _: AIUser = Depends(usage_readers),
           conn=Depends(get_conn)):
     since = now_of(request) - timedelta(days=days)
-    return {"since_days": days, "items": store.usage_summary(conn, since=since)}
+    return {"since_days": days, "items": store.usage_summary(conn, since=since),
+            "feedback_items": store.feedback_summary(conn, since=since)}
 
 
 # ---------- Kết quả và feedback ----------

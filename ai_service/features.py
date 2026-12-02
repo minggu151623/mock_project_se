@@ -54,7 +54,6 @@ DEMO_REQUEST_SUMMARY = register(FeatureSpec(
     roles=frozenset({"SAL", "MGR"}),
 ))
 
-
 # ---------- AI5: Trợ lý và Agent theo quy trình (Section 5) ----------
 # Cả ba Agent chỉ đọc core bằng token người dùng và chuẩn bị việc; không ghi vào core.
 
@@ -120,4 +119,15 @@ AI2_DOC_COMPARE = register(FeatureSpec(
     owner="AI2",
     roles=ALL_ROLES,
     automation_level="A0",
+))
+
+# ---------- AI6: Phân tích và báo cáo điều hành (Section 6) ----------
+MAA01_QUERY = register(FeatureSpec(
+    name="maa01_query", title="Hỏi số liệu vận hành", owner="AI6",
+    roles=frozenset({"MGR", "SAL", "DSP", "WHS", "FIN"}),
+))
+
+MAA02_BULLETIN = register(FeatureSpec(
+    name="maa02_morning_bulletin", title="Bản tin vận hành đầu ngày", owner="AI6",
+    roles=frozenset({"MGR"}),
 ))

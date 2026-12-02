@@ -32,15 +32,20 @@ def test_me_lists_only_features_for_user_roles(ai, login):
     sal_names = {f["name"] for f in sal["features"]}
     assert "demo_request_summary" in sal_names
     assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= sal_names
+    assert "maa01_query" in sal_names and "maa02_morning_bulletin" not in sal_names
 
     dsp_names = {f["name"] for f in ai.get("/ai/me", headers=login("dsp1")).json()["features"]}
     assert "demo_request_summary" not in dsp_names
     assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= dsp_names
+    assert "maa01_query" in dsp_names and "maa02_morning_bulletin" not in dsp_names
 
     adm_names = {f["name"] for f in ai.get("/ai/me", headers=login("adm1")).json()["features"]}
     assert "demo_request_summary" not in adm_names
     assert "ai2_record_assistant" not in adm_names
     assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_doc_compare"} <= adm_names
+    assert "maa01_query" not in adm_names and "maa02_morning_bulletin" not in adm_names
+    mgr_names = {f["name"] for f in ai.get("/ai/me", headers=login("mgr1")).json()["features"]}
+    assert {"maa01_query", "maa02_morning_bulletin"} <= mgr_names
 
 
 def test_session_cookie_from_core_login_works(ai, core_http):
