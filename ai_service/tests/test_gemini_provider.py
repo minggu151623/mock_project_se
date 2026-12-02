@@ -12,7 +12,7 @@ pytest.importorskip("google.genai")
 from google.genai import errors, types  # noqa: E402
 
 from ai_service.config import Settings  # noqa: E402
-from ai_service.llm import (GeminiProvider, ProviderCall, ProviderFailed, ProviderRefused,  # noqa: E402
+from ai_service.llm import (GeminiProvider, MediaInput, ProviderCall, ProviderFailed, ProviderRefused,  # noqa: E402
                             ProviderTimeout, build_provider)
 
 
@@ -63,6 +63,17 @@ def test_request_asks_for_json_schema_with_timeout_and_no_sdk_retry():
     assert cfg.http_options.retry_options.attempts == 1
     assert (res.text, res.input_tokens, res.output_tokens, res.model) == (
         '{"answer": "ok"}', 120, 30, "gemini-3.5-flash-lite")
+
+
+def test_multimodal_request_sends_pdf_as_inline_media_part():
+    call = _call()
+    call = ProviderCall(**{**call.__dict__, "media": (MediaInput(b"%PDF-sample", "application/pdf"),)})
+    stub = StubClient(_response())
+    GeminiProvider(model="gemini-3.5-flash-lite", client=stub).complete(call)
+    contents = stub.kwargs["contents"]
+    assert contents[0] == "câu hỏi"
+    assert contents[1].inline_data.mime_type == "application/pdf"
+    assert contents[1].inline_data.data == b"%PDF-sample"
 
 
 @pytest.mark.parametrize("response", [
