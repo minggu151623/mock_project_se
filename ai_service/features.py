@@ -131,3 +131,12 @@ MAA02_BULLETIN = register(FeatureSpec(
     name="maa02_morning_bulletin", title="Bản tin vận hành đầu ngày", owner="AI6",
     roles=frozenset({"MGR"}),
 ))
+
+# AI3 – Section 3: xử lý chứng từ thông minh. Chỉ đọc dữ liệu core.
+AI3_DOCUMENT_PROCESSING = register(FeatureSpec(
+    name="ai3_document_processing",
+    title="Xử lý chứng từ thông minh",
+    owner="AI3",
+    roles=frozenset({"SAL", "DSP", "WHS", "FIN", "MGR"}),
+    automation_level="A0",
+))
