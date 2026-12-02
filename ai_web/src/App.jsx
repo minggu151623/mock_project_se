@@ -12,6 +12,9 @@ import DocCompare from './pages/knowledge/DocCompare.jsx';
 import KnowledgeQA from './pages/knowledge/KnowledgeQA.jsx';
 import RecordAssistant from './pages/knowledge/RecordAssistant.jsx';
 import TemplateFinder from './pages/knowledge/TemplateFinder.jsx';
+import AnalyticsQuery from './pages/analytics/AnalyticsQuery.jsx';
+import MorningBulletin from './pages/analytics/MorningBulletin.jsx';
+import QualityReport from './pages/analytics/QualityReport.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
@@ -24,6 +27,8 @@ const PAGES = {
   ai2_template_finder: { title: 'Tìm biểu mẫu (OKA-02)', Component: TemplateFinder },
   ai2_record_assistant: { title: 'Trợ lý hồ sơ (OKA-04)', Component: RecordAssistant },
   ai2_doc_compare: { title: 'So sánh phiên bản (OKA-03)', Component: DocCompare },
+  maa01_query: { title: 'Hỏi số liệu vận hành', Component: AnalyticsQuery },
+  maa02_morning_bulletin: { title: 'Bản tin đầu ngày', Component: MorningBulletin },
 };
 
 export default function App() {
@@ -41,6 +46,7 @@ export default function App() {
   };
   const current = PAGES[page];
   const isAdmin = me.roles.includes('ADM');
+  const canReadUsage = isAdmin || me.roles.includes('MGR');
 
   return (
     <div className="shell">
@@ -55,6 +61,7 @@ export default function App() {
           {isAdmin && (
             <button className={page === 'admin' ? 'active' : ''} onClick={() => setPage('admin')}>Quản lý AI</button>
           )}
+          {canReadUsage && <button className={page === 'quality' ? 'active' : ''} onClick={() => setPage('quality')}>Chất lượng AI</button>}
         </nav>
         <div className="side-foot">
           <div><strong>{me.username}</strong></div>
@@ -65,6 +72,7 @@ export default function App() {
       <main className="content">
         {page === 'home' && <Home me={me} onOpen={setPage} />}
         {page === 'admin' && isAdmin && <AdminFeatures />}
+        {page === 'quality' && canReadUsage && <QualityReport />}
         {current && <current.Component me={me} />}
       </main>
     </div>
