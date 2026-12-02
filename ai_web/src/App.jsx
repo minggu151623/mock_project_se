@@ -12,6 +12,7 @@ import DocCompare from './pages/knowledge/DocCompare.jsx';
 import KnowledgeQA from './pages/knowledge/KnowledgeQA.jsx';
 import RecordAssistant from './pages/knowledge/RecordAssistant.jsx';
 import TemplateFinder from './pages/knowledge/TemplateFinder.jsx';
+import DocumentDesk from './pages/DocumentDesk.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
@@ -24,6 +25,7 @@ const PAGES = {
   ai2_template_finder: { title: 'Tìm biểu mẫu (OKA-02)', Component: TemplateFinder },
   ai2_record_assistant: { title: 'Trợ lý hồ sơ (OKA-04)', Component: RecordAssistant },
   ai2_doc_compare: { title: 'So sánh phiên bản (OKA-03)', Component: DocCompare },
+  ai3_document_processing: { title: 'Chứng từ thông minh', Component: DocumentDesk },
 };
 
 export default function App() {

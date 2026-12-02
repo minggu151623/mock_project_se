@@ -121,3 +121,12 @@ AI2_DOC_COMPARE = register(FeatureSpec(
     roles=ALL_ROLES,
     automation_level="A0",
 ))
+
+# AI3 – Section 3: xử lý chứng từ thông minh. Chỉ đọc dữ liệu core.
+AI3_DOCUMENT_PROCESSING = register(FeatureSpec(
+    name="ai3_document_processing",
+    title="Xử lý chứng từ thông minh",
+    owner="AI3",
+    roles=frozenset({"SAL", "DSP", "WHS", "FIN", "MGR"}),
+    automation_level="A0",
+))

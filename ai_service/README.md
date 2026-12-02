@@ -88,6 +88,16 @@ AI1 đăng ký tính năng `ai1_customer_intake` dành cho vai trò SAL, tại `
 Luồng này bao gồm chuẩn hóa có đối chiếu đoạn gốc (SRI-01), phân loại dịch vụ/ý định (SRI-03), trích xuất field kèm nguồn và confidence (SRI-04), cùng câu hỏi và tóm tắt bàn giao (SRI-05). Các trường thiếu được tính theo schema trong code. Thông tin liên hệ không gửi tới model. Khi tạo yêu cầu mới, tất cả field bắt buộc cần confidence tối thiểu 0.90; thao tác ghi chỉ xuất hiện dưới dạng pending action để SAL xác nhận. Hồ sơ hiện hữu chỉ được ghi phần làm rõ qua endpoint PATCH trong allowlist.
 
 Hướng dẫn và baseline ở `ai_eval/ai1/README.md`. Dữ liệu smoke trong repo không thay cho tập nghiệm thu được SAL/Process Owner duyệt.
+
+## AI3 — Xử lý chứng từ thông minh
+
+AI3 nhận PDF/JPG/PNG tối đa 5 MB tại `POST /ai/documents/upload`, lưu trong kho riêng của dịch vụ AI và phân tích tại `POST /ai/documents/analyze` (bắt buộc `Idempotency-Key`). Upload lặp cùng hash của cùng người dùng trả lại mã tệp cũ. Mỗi run lưu trạng thái/version; tối đa 3 lần lỗi trong cùng pipeline, đổi prompt/rule thì có thể chạy lại. Có thể đối chiếu chứng từ đã tải lên hoặc mã tệp core với một hồ sơ TRIP, RENTAL, WAREHOUSE, ORDER hoặc QUOTE. Mọi dữ liệu core chỉ đọc bằng token người dùng.
+
+Gemini nhận ảnh/PDF qua gateway chung, kèm xác nhận người dùng rằng tệp được phép gửi ra model và đã giảm thiểu PII không cần thiết. `AI_IDP_DOCUMENT_TYPES_JSON` có thể thay danh sách nhãn; mặc định có báo giá, chấp thuận, giao nhận, kho, bàn giao xe, hóa đơn, thanh toán và sự cố. `AI_IDP_TEMPLATES_JSON` cấu hình template ACTIVE có mã, version, trạng thái, ngày hiệu lực, phạm vi vai trò, nhóm trường bắt buộc/chặn/cảnh báo/tùy chọn và dung sai. Template thiếu, hết hạn hoặc ngoài phạm vi vai trò không được dùng để kết luận hồ sơ đầy đủ. `AI_IDP_REQUIRED_FIELDS_JSON` còn được giữ để tương thích cũ nhưng chưa có provenance/version template.
+
+Output phân biệt các trường chung và dòng hàng, giữ trang/đoạn/tọa độ nguồn, confidence và cờ chất lượng (`HANDWRITING`, `BLUR`, `LOW_RESOLUTION`, `OCCLUSION`, `POOR_LIGHTING`, `SKEW`). Sai mã/khách hàng/biển số/số lượng/tổng tiền đi qua rule code; AI không chọn tolerance hay severity. File gốc được giữ khi OCR lỗi; mỗi lượt phân tích có trạng thái, version prompt/rule và tối đa 3 lần lỗi cho mỗi pipeline. Người dùng sửa tóm tắt và lưu ghi chú review append-only ở kho AI; không ghi lên core. `ai_service.documents.processing.tom_tat_chung_tu` là tool đọc để AI5 nối vào WAA-02.
+
+Tập và baseline smoke nằm trong `ai_eval/ai3/`; nhãn chứng từ cần được xác nhận theo PDF yêu cầu trước khi đánh giá nghiệm thu.
 ## Những gì nền tảng lo sẵn
 
 | Module | Việc | Yêu cầu |
