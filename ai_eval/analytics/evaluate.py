@@ -35,7 +35,7 @@ def run():
                 response = client.post(ai_url + "/ai/analytics/query", json=body)
             if response.status_code != 200:
                 failures.append({"case": i, "question": case["question"], "status": response.status_code,
-                                 "error": response.text[:300]})
+                                 "error": response.text[:2000]})
                 print(f"{i}/{len(cases)}: lỗi {response.status_code}", flush=True)
                 continue
             out = response.json()["result"]["output"]
