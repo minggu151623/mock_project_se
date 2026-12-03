@@ -25,9 +25,9 @@ Các ý đã đạt khác:
 | "Chỉ cung cấp checklist và liên kết thao tác mà người dùng có quyền" | Checklist vẫn liệt kê bước của vai trò khác, gắn `can_current_user_execute: false`. Ví dụ SAL thấy bước "Hủy đơn" (chỉ MGR làm được) | Ẩn các bước đó, hoặc tách thành nhóm "cần người khác thực hiện" |
 | Checklist không đề xuất chuyển trạng thái trái SRS | Bước "Hủy đơn (nếu đủ điều kiện BR-15)" hiện cả khi đơn đã bị chặn hủy. Với cùng một đơn, WAA-04 lại kết luận hủy bị chặn | Gọi hàm dùng chung `cancel_eligibility` mà Minh đã thêm (xem mục dưới) |
 
-### Cách dùng hàm kiểm BR-15 chung (mới, nhánh `AI5` của Minh)
+### Cách dùng hàm kiểm BR-15 chung (Minh thêm, đã có trên `main`)
 
-Minh đã thêm `cancel_eligibility(order)` trong `ai_service/waa/change.py`. Kết quả luôn giống WAA-04, có test đối chiếu trong `ai_service/tests/test_waa04_change.py`. Hàm có trên `main` sau khi PR của nhánh `AI5` được merge.
+Minh đã thêm `cancel_eligibility(order)` trong `ai_service/waa/change.py`. Kết quả luôn giống WAA-04, có test đối chiếu trong `ai_service/tests/test_waa04_change.py`.
 
 ```python
 from ai_service.waa.change import cancel_eligibility
@@ -62,7 +62,7 @@ Theo `PHAN_CONG_NGAN_AI.md`, Vũ kiểm thử chéo cho cả nhóm: truy cập t
 
 ## Thay đổi của AI5 dùng tool của Vũ
 
-PR [#15](https://github.com/minggu151623/mock_project_se/pull/15) (nhánh `AI5`) có hai Agent gọi `tra_cuu_quy_dinh(ctx, TraCuuQuyDinhIn(query, doc_types, top_k))` trong `ai_service/knowledge/tools.py`:
+Trên `main` (PR [#15](https://github.com/minggu151623/mock_project_se/pull/15)), hai Agent gọi `tra_cuu_quy_dinh(ctx, TraCuuQuyDinhIn(query, doc_types, top_k))` trong `ai_service/knowledge/tools.py`:
 
 | Agent | Gọi để | Tham số |
 |---|---|---|

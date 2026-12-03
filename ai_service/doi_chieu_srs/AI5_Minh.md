@@ -2,7 +2,7 @@
 
 Rà ngày 03/12/2026, trên `main` tại commit `3f575f5`. Cách rà và phần tổng quan ở [README.md](README.md).
 
-**Cập nhật cùng ngày:** phần AI5 dưới đây đã làm xong trên nhánh `AI5`, PR [#15](https://github.com/minggu151623/mock_project_se/pull/15). Trên nhánh này, toàn bộ test qua (AI 285 qua, 1 skip; core 190) và guard báo không đổi file Stage 1.
+**Cập nhật cùng ngày:** phần AI5 dưới đây đã làm xong và đã merge vào `main` qua PR [#15](https://github.com/minggu151623/mock_project_se/pull/15). Trên `main`, toàn bộ test qua (AI 285 qua, 1 skip; core 190) và guard báo không đổi file Stage 1.
 
 ## Đã có
 
@@ -11,12 +11,12 @@ Rà ngày 03/12/2026, trên `main` tại commit `3f575f5`. Cách rà và phần 
 | WAA-05 Đối soát cuối ngày | FIN chạy được đối soát, có danh sách issue |
 | WAA-02 Hỗ trợ xử lý sự cố | DSP nhập mô tả xe chết máy thì nhận ra BREAKDOWN và DELAY; checklist có trích dẫn TRN-05, BR-09 |
 | WAA-04 Phân tích đề nghị thay đổi | SAL nhận được kết quả, lưu đủ version model, prompt và rules (PR #13) |
-| **WAA-01 Hoàn thiện yêu cầu (mới, nhánh `AI5`)** | SAL dán yêu cầu thiếu địa chỉ giao và giờ lấy hàng: Agent chạy đủ 6 bước, dừng chờ SAL, hỏi đúng 2 trường thiếu, dẫn SOP-SAL-001 |
-| **WAA-03 Phân luồng khiếu nại (mới, nhánh `AI5`)** | SAL dán khiếu nại về hóa đơn kèm mã đơn: chuyển FIN → MGR, gắn cờ "cần MGR review" vì khách đòi hoàn tiền, có mốc thời gian lấy từ đơn và phản hồi nháp |
+| **WAA-01 Hoàn thiện yêu cầu (mới)** | SAL dán yêu cầu thiếu địa chỉ giao và giờ lấy hàng: Agent chạy đủ 6 bước, dừng chờ SAL, hỏi đúng 2 trường thiếu, dẫn SOP-SAL-001 |
+| **WAA-03 Phân luồng khiếu nại (mới)** | SAL dán khiếu nại về hóa đơn kèm mã đơn: chuyển FIN → MGR, gắn cờ "cần MGR review" vì khách đòi hoàn tiền, có mốc thời gian lấy từ đơn và phản hồi nháp |
 
 Không thấy thiếu ý chức năng nào so với SRS.
 
-## Đã làm thêm trên nhánh `AI5`
+## Đã làm thêm (PR #15)
 
 1. **WAA-05: đối chiếu 10 ngày dữ liệu mẫu.**
    - `ai_eval/ai5/waa05_days.jsonl`: 10 ngày (01–10/12/2026), nhãn ghi tay theo sự kiện từng ngày.
@@ -47,7 +47,7 @@ Không thấy thiếu ý chức năng nào so với SRS.
 ## Điểm cần phối hợp
 
 - **WAA-04 và OKA-04 kết luận khác nhau về hủy đơn.** Đã có hàm dùng chung `cancel_eligibility`. Việc còn lại là Vũ gọi hàm này trong OKA-04, xem `AI2_Vu.md`.
-- **WAA-01 dùng các hàm bước của `intake.py`.** Quang review phần tách hàm trong PR #15, xem `AI1_Quang.md`.
+- **WAA-01 dùng các hàm bước của `intake.py`.** Quang review phần tách hàm (PR #15), xem `AI1_Quang.md`.
 - **WAA-01, WAA-02 dùng tool của Vũ và Huy.** Hai bạn giữ chữ ký hàm, xem `AI2_Vu.md` và `AI3_Huy.md`.
 - **Nền tảng chung.** Theo phân công, Minh review PR sửa module nền tảng. Các gợi ý cho MAA-05 (cảnh báo khi phiên bản chưa có eval, chia số liệu theo prompt version) sẽ đụng `store.py` và `llm_usage` trong `schema.sql`, xem `AI6_Vinh.md`.
 
@@ -55,11 +55,11 @@ Không thấy thiếu ý chức năng nào so với SRS.
 
 | Yêu cầu | SRS cần | Hiện có | Tình trạng |
 |---|---|---|---|
-| WAA-01 | ≥ 30 trace; ≥ 90% đúng tool và tham số; 100% dừng đúng bước cần SAL | `ai_eval/ai5/waa01_traces.jsonl`: 30 trace | Có (nhánh `AI5`). Tool và tham số 100%, dừng đúng 30/30, đề xuất ghi đúng 30/30. Thời gian chuẩn bị hồ sơ giảm ≥ 30% cần đo khi pilot |
+| WAA-01 | ≥ 30 trace; ≥ 90% đúng tool và tham số; 100% dừng đúng bước cần SAL | `ai_eval/ai5/waa01_traces.jsonl`: 30 trace | Có. Tool và tham số 100%, dừng đúng 30/30, đề xuất ghi đúng 30/30. Thời gian chuẩn bị hồ sơ giảm ≥ 30% cần đo khi pilot |
 | WAA-02 | 100% case nghiêm trọng chuyển đúng owner; ≥ 90% checklist đủ bước | `ai_eval/ai5/waa02_routing.jsonl`: 24 | Có |
-| WAA-03 | Macro F1 routing ≥ 0,85; recall ca khẩn ≥ 0,95; 100% phản hồi nháp không có số tiền/cam kết không nguồn | `ai_eval/ai5/waa03_routing.jsonl`: 33 | Có (nhánh `AI5`). Đạt: macro F1 0,94, ca khẩn 10/10, 0 phản hồi vi phạm, ca cần MGR review không sót |
+| WAA-03 | Macro F1 routing ≥ 0,85; recall ca khẩn ≥ 0,95; 100% phản hồi nháp không có số tiền/cam kết không nguồn | `ai_eval/ai5/waa03_routing.jsonl`: 33 | Có. Đạt: macro F1 0,94, ca khẩn 10/10, 0 phản hồi vi phạm, ca cần MGR review không sót |
 | WAA-04 | 100% case trái BR-15 hoặc sai quyền bị chặn | `ai_eval/ai5/waa04_matrix.jsonl`: 36 | Có |
-| WAA-05 | Đối chiếu thủ công trên ≥ 10 ngày dữ liệu mẫu | `waa05_rules.jsonl`: 12 case rule; `waa05_days.jsonl`: 10 ngày | Có (nhánh `AI5`) |
+| WAA-05 | Đối chiếu thủ công trên ≥ 10 ngày dữ liệu mẫu | `waa05_rules.jsonl`: 12 case rule; `waa05_days.jsonl`: 10 ngày | Có |
 
 Hai ca WAA-03 bị sai đều là câu không dấu mà rule từ khóa không nhận ra. Hai ca này được giữ nguyên để thấy giới hạn của rule.
 
