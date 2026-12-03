@@ -61,6 +61,7 @@ export const ai = {
   reconcileClose: (code, body) => request(`/ai/waa/reconcile/issues/${code}/close`, { method: 'POST', body }),
   reconcileRuns: () => request('/ai/waa/reconcile/runs'),
   incidentAnalyze: body => request('/ai/waa/incidents/analyze', { method: 'POST', body }),
+  complaintAnalyze: body => request('/ai/waa/complaints/analyze', { method: 'POST', body }),
   changeAnalyze: body => request('/ai/waa/changes/analyze', { method: 'POST', body }),
   analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
   reviewIntakeAction: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),

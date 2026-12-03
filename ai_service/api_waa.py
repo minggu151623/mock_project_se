@@ -13,7 +13,7 @@ from pydantic import Field, StringConstraints
 
 from .api_common import Body, get_conn, now_of, user_dep
 from .auth import AIUser
-from .waa import change, incident, reconcile
+from .waa import change, complaint, incident, reconcile
 from .waa.common import vn_date
 
 router = APIRouter(prefix="/ai/waa", tags=["AI5 – Agent theo quy trình"])
@@ -96,6 +96,24 @@ def incident_analyze(body: IncidentIn, request: Request, user: AIUser = Depends(
     st = request.app.state
     return incident.analyze(conn, core=st.core, gateway=st.gateway, user=user, trip_code=body.trip_code,
                             description=body.description, settings=st.settings, now=now)
+
+
+# ---------- WAA-03 khiếu nại ----------
+
+
+class ComplaintIn(Body):
+    description: str = Field(min_length=10, max_length=3000)
+    related_code: str | None = Field(default=None, pattern=r"^(ORD|REQ|TRP|RNT|LOT)-\d{6}$")
+    channel: Literal["PHONE", "EMAIL", "WEBSITE", "IN_PERSON", "OTHER"] = "OTHER"
+
+
+@router.post("/complaints/analyze")
+def complaint_analyze(body: ComplaintIn, request: Request, user: AIUser = Depends(user_dep),
+                      conn=Depends(get_conn)):
+    now = _guard(request, conn, user, complaint.FEATURE)
+    st = request.app.state
+    return complaint.analyze(conn, core=st.core, gateway=st.gateway, user=user, text=body.description,
+                             related_code=body.related_code, channel=body.channel, settings=st.settings, now=now)
 
 
 # ---------- WAA-04 đề nghị thay đổi ----------
