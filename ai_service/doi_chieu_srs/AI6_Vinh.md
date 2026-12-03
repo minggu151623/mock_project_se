@@ -41,7 +41,7 @@ Rà ngày 03/12/2026, trên `main` tại commit `3f575f5`. Cách rà và phần 
 
 Các chỗ đã sửa ở màn MAA-01 được ghi trong `ai_service/GHI_CHU_SUA_MAA01_AI3.md`.
 
-### Định nghĩa "chuyến quá hạn" (phát hiện khi làm WAA-05, `GAPS.md` #13 trên nhánh `AI5`)
+### Định nghĩa "chuyến quá hạn" (phát hiện khi làm WAA-05, `GAPS.md` #13)
 
 Core có hai cách đếm:
 - cờ `overdue` của `/api/trips` tính cả chuyến `UNASSIGNED` đã qua giờ cam kết;

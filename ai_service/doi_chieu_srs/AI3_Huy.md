@@ -33,7 +33,7 @@ Muốn demo đọc được chứng từ thật thì cần cấu hình Gemini v�
 
 ## Thay đổi của AI5 dùng tool của Huy
 
-PR [#15](https://github.com/minggu151623/mock_project_se/pull/15) (nhánh `AI5`): WAA-02 (Hỗ trợ sự cố) có thêm bước tóm tắt chứng từ đính kèm. Bước này gọi `tom_tat_chung_tu` trong `ai_service/documents/processing.py`:
+Trên `main` (PR [#15](https://github.com/minggu151623/mock_project_se/pull/15)), WAA-02 (Hỗ trợ sự cố) có thêm bước tóm tắt chứng từ đính kèm. Bước này gọi `tom_tat_chung_tu` trong `ai_service/documents/processing.py`:
 
 ```python
 documents.tom_tat_chung_tu(

@@ -31,7 +31,7 @@ Không thấy thiếu ý chức năng nào so với SRS.
 
 ## Thay đổi của AI5 ảnh hưởng tới Quang
 
-Minh đã làm WAA-01 (Agent hoàn thiện yêu cầu) trên nhánh `AI5`, PR [#15](https://github.com/minggu151623/mock_project_se/pull/15). WAA-01 dùng lại chuỗi của `intake.py`, nên Minh đã sửa file này.
+Minh đã làm WAA-01 (Agent hoàn thiện yêu cầu), đã merge vào `main` qua PR [#15](https://github.com/minggu151623/mock_project_se/pull/15). WAA-01 dùng lại chuỗi của `intake.py`, nên Minh đã sửa file này.
 
 **`intake.py`: tách `analyze()` thành các hàm bước.** Đầu vào, đầu ra của `analyze()` không đổi. Toàn bộ test của AI1 vẫn qua.
 
@@ -61,5 +61,5 @@ Minh đã làm WAA-01 (Agent hoàn thiện yêu cầu) trên nhánh `AI5`, PR [#
 
 WAA-01 có feature riêng (`waa01_request_completion`), nên kết quả và số liệu của nó không lẫn vào `ai1_customer_intake`.
 
-**Quang cần làm:** review phần `intake.py` trong PR #15. Không có việc bắt buộc nào khác do thay đổi này.
+**Quang cần làm:** review phần `intake.py` đã merge ở PR #15. Không có việc bắt buộc nào khác do thay đổi này.
 
