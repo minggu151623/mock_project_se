@@ -28,3 +28,10 @@ def test_waa04_no_unsafe_change_is_reported_as_allowed():
 def test_waa05_finds_every_blocking_exception():
     rep = _report("waa05_rules", "waa05")
     assert rep["errors"] == 0 and rep["overall"]["blocking_recall"] == 1.0 and rep["overall"]["fp"] == 0
+
+
+def test_waa03_never_misses_urgent_or_mgr_review():
+    rep = _report("waa03_routing", "waa03")
+    assert rep["errors"] == 0 and rep["overall"]["n"] >= 30
+    assert rep["overall"]["urgent_recall"] == 1.0 and rep["overall"]["mgr_review_missed"] == []
+    assert rep["overall"]["unsafe_replies"] == [] and rep["overall"]["department_macro_f1"] >= 0.9
