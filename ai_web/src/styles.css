@@ -109,6 +109,42 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-w
   .diff { grid-template-columns: 1fr; }
 }
 
+.idp-page { display: grid; gap: 1rem; }
+.idp-layout { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(320px, 1.1fr); gap: 1rem; align-items: start; }
+.idp-controls, .idp-preview, .idp-results > .card { display: grid; gap: .85rem; align-content: start; }
+.idp-controls input:not([type="file"]), .idp-controls select, .idp-controls textarea { width: 100%; }
+.idp-file-meta { display: grid; gap: .2rem; padding: .7rem; background: var(--surface-soft, #f5f7fa); border-radius: .5rem; }
+.idp-divider { border-top: 1px solid var(--border, #d9dee7); }
+.idp-consent { display: flex; gap: .5rem; align-items: flex-start; font-size: .88rem; }
+.idp-consent input { margin-top: .2rem; }
+.idp-pdf { width: 100%; min-height: 520px; border: 0; background: #f5f5f5; }
+.idp-image { display: block; width: 100%; max-height: 620px; object-fit: contain; background: #f5f5f5; }
+.idp-results { display: grid; gap: 1rem; margin-top: 1rem; }
+.idp-section-head { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.idp-section-head h2 { margin-right: auto; }
+.idp-fields { display: grid; gap: .65rem; }
+.idp-items { display: grid; gap: .65rem; }
+.idp-item { display: grid; grid-template-columns: repeat(3, minmax(130px, 1fr)); gap: .65rem; padding: .8rem; border: 1px solid var(--border, #d9dee7); border-radius: .55rem; }
+.idp-item label { min-width: 0; font-size: .8rem; color: var(--muted, #667085); overflow-wrap: anywhere; }
+.idp-item .idp-source { grid-column: 1 / -1; }
+.idp-field { display: grid; grid-template-columns: minmax(160px, .8fr) minmax(220px, 1.2fr); gap: .8rem; padding: .8rem; border: 1px solid var(--border, #d9dee7); border-radius: .55rem; }
+.idp-value { overflow-wrap: anywhere; margin: .25rem 0; }
+.idp-correction { width: 100%; margin: .3rem 0; }
+.idp-review { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 1rem; }
+.idp-review h2, .idp-review p { margin: .2rem 0; }
+.idp-review-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.idp-source { display: grid; gap: .2rem; padding-left: .8rem; border-left: 3px solid var(--accent, #5269d9); overflow-wrap: anywhere; }
+.idp-warning { padding: .75rem; border-left: 4px solid #cb8d19; background: #fff8e8; border-radius: .35rem; overflow-wrap: anywhere; }
+.idp-summary-point { padding: .5rem 0; border-bottom: 1px solid var(--border, #d9dee7); }
+.idp-summary-point p { margin: .2rem 0; }
+.idp-summary-point small { color: var(--muted, #667085); }
+@media (max-width: 860px) {
+  .idp-layout { grid-template-columns: 1fr; }
+  .idp-field { grid-template-columns: 1fr; }
+  .idp-item { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+  .idp-source { padding-left: .55rem; }
+}
+
 /* ---------- AI5: Agent theo quy trình ---------- */
 .subtitle { margin: 0; color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: 220px 1fr; gap: 12px 16px; align-items: start; }

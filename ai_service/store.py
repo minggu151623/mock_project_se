@@ -176,6 +176,14 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
             raise NotFound("Không có kết quả AI này.", details={"code": code})
         if row["username"] != username:
             raise Conflict("Chỉ người tạo kết quả mới gửi feedback cho kết quả này.", code="NOT_RESULT_OWNER")
+        corrected_json = dumps(corrected) if corrected is not None else None
+        duplicate = conn.execute(
+            "SELECT 1 FROM ai_feedback WHERE result_code=? AND result_version=? AND decision=? "
+            "AND corrected_json IS ? AND comment IS ? AND username=? LIMIT 1",
+            (code, result_version, decision, corrected_json, comment, username),
+        ).fetchone()
+        if duplicate:
+            return get_result(conn, code)
         if row["result_version"] != result_version:
             raise Conflict("Kết quả đã thay đổi. Tải lại trước khi phản hồi.", code="VERSION_CONFLICT",
                            details={"current_version": row["result_version"]})
@@ -183,8 +191,7 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
         conn.execute(
             "INSERT INTO ai_feedback(result_code, result_version, decision, corrected_json, comment, username, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (code, result_version, decision, dumps(corrected) if corrected is not None else None, comment,
-             username, to_db(now)),
+            (code, result_version, decision, corrected_json, comment, username, to_db(now)),
         )
         conn.execute("UPDATE ai_results SET status=?, result_version=result_version+1 WHERE code=?", (status, code))
     return get_result(conn, code)

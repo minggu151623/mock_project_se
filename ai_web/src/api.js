@@ -14,13 +14,23 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, { method = 'GET', body } = {}) {
+export async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(path, {
     method,
     credentials: 'include',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
+  const isJson = (response.headers.get('content-type') || '').includes('application/json');
+  const data = isJson ? await response.json() : null;
+  if (!response.ok) throw new ApiError(response.status, data?.error);
+  return data;
+}
+
+export async function upload(path, file) {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await fetch(path, { method: 'POST', credentials: 'include', body: form });
   const isJson = (response.headers.get('content-type') || '').includes('application/json');
   const data = isJson ? await response.json() : null;
   if (!response.ok) throw new ApiError(response.status, data?.error);
@@ -76,4 +86,12 @@ export const ai = {
   updateBulletinItem: (date, code, body) =>
     request(`/ai/analytics/bulletin/${encodeURIComponent(date)}/items/${encodeURIComponent(code)}`,
       { method: 'PATCH', body }),
+  // AI3 – Section 3: PDF/JPG/PNG xử lý trong dịch vụ AI, không ghi vào core.
+  uploadDocument: file => upload('/ai/documents/upload', file),
+  analyzeDocument: (body, idempotencyKey) => request('/ai/documents/analyze', {
+    method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey },
+  }),
+  documentNotes: code => request(`/ai/documents/${code}/notes`),
+  saveDocumentNote: (code, body) => request(`/ai/documents/${code}/notes`, { method: 'POST', body }),
+  documentRuns: code => request(`/ai/documents/${code}/runs`),
 };

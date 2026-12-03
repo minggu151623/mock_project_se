@@ -15,6 +15,7 @@ import TemplateFinder from './pages/knowledge/TemplateFinder.jsx';
 import AnalyticsQuery from './pages/analytics/AnalyticsQuery.jsx';
 import MorningBulletin from './pages/analytics/MorningBulletin.jsx';
 import QualityReport from './pages/analytics/QualityReport.jsx';
+import DocumentDesk from './pages/DocumentDesk.jsx';
 
 // Mỗi phần đăng ký trang của mình ở đây, theo tên tính năng ở backend.
 const PAGES = {
@@ -29,6 +30,7 @@ const PAGES = {
   ai2_doc_compare: { title: 'So sánh phiên bản (OKA-03)', Component: DocCompare },
   maa01_query: { title: 'Hỏi số liệu vận hành', Component: AnalyticsQuery },
   maa02_morning_bulletin: { title: 'Bản tin đầu ngày', Component: MorningBulletin },
+  ai3_document_processing: { title: 'Chứng từ thông minh', Component: DocumentDesk },
 };
 
 export default function App() {
