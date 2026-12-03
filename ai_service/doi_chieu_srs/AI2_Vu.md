@@ -59,3 +59,22 @@ Hàm chỉ đọc dữ liệu đơn truyền vào và không gọi core, nên d�
 ## Việc chung được giao
 
 Theo `PHAN_CONG_NGAN_AI.md`, Vũ kiểm thử chéo cho cả nhóm: truy cập trái vai trò và prompt injection. Lần rà này chỉ thử vài trường hợp chặn vai trò và chưa xem bộ test injection, nên chưa kết luận được phần này.
+
+## Thay đổi của AI5 dùng tool của Vũ
+
+PR [#15](https://github.com/minggu151623/mock_project_se/pull/15) (nhánh `AI5`) có hai Agent gọi `tra_cuu_quy_dinh(ctx, TraCuuQuyDinhIn(query, doc_types, top_k))` trong `ai_service/knowledge/tools.py`:
+
+| Agent | Gọi để | Tham số |
+|---|---|---|
+| WAA-01 Hoàn thiện yêu cầu | Tra quy trình tiếp nhận theo loại dịch vụ | `doc_types=["POL", "SOP"]`, `top_k=3` |
+| WAA-02 Hỗ trợ sự cố | Lấy đoạn SOP theo loại sự cố | `doc_types=["SOP", "POL", "TPL"]`, `top_k=3` |
+
+Các khóa hai Agent đọc từ kết quả:
+- `citations` và `sources`;
+- trong `items`: WAA-01 đọc `doc_code`, `title`, `version`, `section_title`; WAA-02 đọc `doc_code`, `version`, `section_title`, `excerpt`.
+
+Nếu Vũ đổi tên khóa hoặc chữ ký hàm, chạy thêm `pytest ai_service/tests/test_waa01_* ai_service/tests/test_waa02_incident.py`.
+
+Khi tool lỗi: WAA-01 chuyển sang đọc tài liệu theo mã cố định, còn WAA-02 ghi `UNAVAILABLE` và chạy tiếp. Lỗi của tool không làm hỏng hai Agent, nhưng kết quả sẽ mất phần trích dẫn.
+
+**Gợi ý về xếp hạng:** khi demo WAA-02 với sự cố xe chết máy trên chuyến vận tải, kết quả top 3 có cả `TPL-RNT-001` (biên bản thuê xe). Có thể đưa case này vào tập đánh giá OKA-02.

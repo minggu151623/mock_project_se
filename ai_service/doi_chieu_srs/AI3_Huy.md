@@ -30,3 +30,23 @@ Muốn demo đọc được chứng từ thật thì cần cấu hình Gemini v�
 ## Mục "nếu còn thời gian" chưa làm
 
 - IDP-03 Đối chiếu bộ chứng từ theo quy trình
+
+## Thay đổi của AI5 dùng tool của Huy
+
+PR [#15](https://github.com/minggu151623/mock_project_se/pull/15) (nhánh `AI5`): WAA-02 (Hỗ trợ sự cố) có thêm bước tóm tắt chứng từ đính kèm. Bước này gọi `tom_tat_chung_tu` trong `ai_service/documents/processing.py`:
+
+```python
+documents.tom_tat_chung_tu(
+    conn, core=..., gateway=..., user=..., settings=..., now=...,
+    document_code="IDP-...",       # hoặc attachment_code="ATT-..."
+    incident_description=<mô tả sự cố>,
+    record_type="TRIP", record_code=<mã chuyến>,
+    external_data_approved=<người dùng đã đồng ý>,
+)
+```
+
+- WAA-02 đọc `result.code` và trong `extraction`: `document_type`, `summary_points`, `unreadable_fields`, `checks`.
+- Hàm ném `AIError` (không tìm thấy tệp, không có quyền, model lỗi…) thì WAA-02 ghi lý do và vẫn trả checklist, biên bản nháp.
+- Vai trò của WAA-02 là DSP, MGR; cả hai đều nằm trong vai trò AI3 cho phép.
+
+Nếu Huy đổi chữ ký hàm, các khóa trả về, hoặc giá trị `record_type` được nhận, chạy thêm `pytest ai_service/tests/test_waa02_incident.py`.
