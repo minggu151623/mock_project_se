@@ -144,6 +144,27 @@ def test_explanation_with_invented_number_is_replaced(ai, login, data, provider)
     assert out["modes"]["explain"] == "RULE" and "500" not in out["explanation"]
 
 
+def test_result_records_model_version_when_model_was_called(ai, login, data):
+    order = data.transport(vn(14), vn(18))
+    r = _analyze(ai, login, order_code=order["code"], change_type="CANCEL", description="Khách muốn hủy đơn.")
+    versions = r.json()["result"]["versions"]
+    assert versions["model"] == "fake-1" and versions["provider"] == "fake"
+    assert versions["prompt"] == change.PROMPT_VERSION and versions["rules"] == change.RULE_VERSION
+
+
+def test_result_has_no_model_version_when_model_unavailable(ai, login, data, provider):
+    order = data.transport(vn(14), vn(18))
+
+    def down(call):
+        raise RuntimeError("model down")
+
+    provider.on(FEATURE, down)
+    r = _analyze(ai, login, order_code=order["code"], change_type="CANCEL", description="Khách muốn hủy đơn.")
+    result = r.json()["result"]
+    assert result["output"]["modes"]["explain"] == "RULE"
+    assert result["versions"] == {"prompt": change.PROMPT_VERSION, "rules": change.RULE_VERSION}
+
+
 def test_permissions(ai, login, data):
     order = data.transport(vn(14), vn(18))
     assert _analyze(ai, login, "dsp1", order_code=order["code"], change_type="CANCEL",

@@ -363,9 +363,10 @@ def _explain(ctx: ToolContext, _: BaseModel) -> dict:
         return {"mode": "RULE", "ai_error": exc.details.get("reason"), "explanation": fallback}
     text = llm.output.explanation
     allowed = set(re_numbers(facts))
+    # Model đã được gọi thì vẫn ghi version, kể cả khi bỏ câu trả lời để dùng mẫu dựng bằng code.
     if has_commitment(text) or not numbers_grounded(text, allowed):
-        return {"mode": "RULE", "ai_error": "UNGROUNDED_OUTPUT", "explanation": fallback}
-    return {"mode": "AI", "explanation": text}
+        return {"mode": "RULE", "ai_error": "UNGROUNDED_OUTPUT", "explanation": fallback, "versions": llm.versions}
+    return {"mode": "AI", "explanation": text, "versions": llm.versions}
 
 
 def re_numbers(text: str) -> list[str]:
@@ -388,12 +389,14 @@ def state_from(row) -> dict:
             st["order"] = res["order"]
         elif tool == "parse_change":
             st["parsed"], st["modes"]["parse"] = res["parsed"], res["mode"]
+            st["versions"] = res.get("versions") or st.get("versions")
         elif tool == "check_schedule":
             st["schedule"] = res["schedule"]
         elif tool == "evaluate":
             st["evaluation"] = res["evaluation"]
         elif tool == "explain":
             st["explanation"], st["modes"]["explain"] = res["explanation"], res["mode"]
+            st["versions"] = res.get("versions") or st.get("versions")
     return st
 
 
@@ -498,7 +501,8 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, inp: dict, setting
         return {"result": store.get_result(conn, existing["result_code"]), "reused": True, "trace": trace}
     result = store.record_result(
         conn, feature=FEATURE, subject_ref=inp["order_code"], subject_version=o.get("version"),
-        username=user.username, versions={"prompt": PROMPT_VERSION, "rules": RULE_VERSION},
+        username=user.username,
+        versions={**(st.get("versions") or {"prompt": PROMPT_VERSION}), "rules": RULE_VERSION},
         input_ref={"order_code": inp["order_code"], "trace_code": trace["code"], "input_hash": input_hash},
         output=output, now=now)
     try:
