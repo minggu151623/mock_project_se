@@ -1,0 +1,27 @@
+{
+  "cases": 60,
+  "metric_accuracy": 0.95,
+  "metric_and_filter_accuracy": 0.95,
+  "number_match": 0.95,
+  "model": "gemini-3.5-flash-lite",
+  "failures": [
+    {
+      "case": 9,
+      "question": "Số đơn được xác nhận trong khoảng ngày này là bao nhiêu?",
+      "status": 503,
+      "error": "{\"error\":{\"code\":\"AI_UNAVAILABLE\",\"message\":\"Tính năng AI tạm thời không dùng được. Bạn vẫn tiếp tục thao tác thủ công trên cổng nội bộ.\",\"details\":{\"reason\":\"PROVIDER_ERROR\",\"fallback\":\"MANUAL\",\"provider_error\":\"HTTP_503\"}}}"
+    },
+    {
+      "case": 24,
+      "question": "Hiện có mấy đơn đang xử lý?",
+      "status": 422,
+      "error": "{\"error\":{\"code\":\"MAA01_CLARIFICATION_REQUIRED\",\"message\":\"Bạn muốn hỏi chỉ số nào? Hãy chọn theo dịch vụ hoặc trạng thái; nếu theo kỳ, chọn thêm ngày bắt đầu và kết thúc.\",\"details\":{\"field\":\"question\",\"candidates\":[{\"metric\":\"orders_confirmed\",\"title\":\"Đơn đang chờ thực hiện\",\"period\":false,\"defin"
+    },
+    {
+      "case": 45,
+      "question": "Có mấy xe đang bận phục vụ?",
+      "status": 503,
+      "error": "{\"error\":{\"code\":\"AI_UNAVAILABLE\",\"message\":\"Tính năng AI tạm thời không dùng được. Bạn vẫn tiếp tục thao tác thủ công trên cổng nội bộ.\",\"details\":{\"reason\":\"PROVIDER_ERROR\",\"fallback\":\"MANUAL\",\"provider_error\":\"HTTP_503\"}}}"
+    }
+  ]
+}
