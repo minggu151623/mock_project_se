@@ -1,6 +1,6 @@
 # Business_Documents
 
-Thư mục chứa tài liệu nghiệp vụ (policy, SOP, biểu mẫu, FAQ, hồ sơ công ty) cho trợ lý tri thức ở Section 2 và cho các Agent ở Section 5. Hiện đang trống, sẽ bổ sung sau.
+Thư mục chứa tài liệu nghiệp vụ (policy, SOP, biểu mẫu, FAQ, hồ sơ công ty) cho trợ lý tri thức ở Section 2 và cho các Agent ở Section 5. Hiện có đủ 33 mã tài liệu, một số mã có nhiều phiên bản. Đây là bản nhóm tự soạn từ SRS để dựng và kiểm thử, chưa được Process Owner duyệt; khi có bản chính thức thì thay vào, giữ nguyên khuôn bên dưới.
 
 Đây chỉ là dữ liệu cho dịch vụ AI đọc. Phần mềm Stage 1 không đọc thư mục này, và thêm tài liệu vào đây không làm thay đổi phần mềm.
 

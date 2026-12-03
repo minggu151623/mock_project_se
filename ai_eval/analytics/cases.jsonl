@@ -1,0 +1,60 @@
+{"question": "Cho biết số yêu cầu mới trong kỳ?", "metric": "requests_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Co bao nhieu yeu cau moi trong ky?", "metric": "requests_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Trong giai đoạn chọn, có mấy yêu cầu mới được tiếp nhận?", "metric": "requests_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Cho biết số yêu cầu chưa phân công?", "metric": "requests_unassigned", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu yeu cau chua phan cong?", "metric": "requests_unassigned", "role": "MGR", "start": null, "end": null}
+{"question": "Còn bao nhiêu yêu cầu chưa giao cho nhân viên?", "metric": "requests_unassigned", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn xác nhận trong kỳ?", "metric": "orders_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Co bao nhieu don xac nhan trong ky?", "metric": "orders_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Số đơn được xác nhận trong khoảng ngày này là bao nhiêu?", "metric": "orders_new", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Cho biết số đơn vận tải?", "metric": "orders_transport", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don van tai?", "metric": "orders_transport", "role": "MGR", "start": null, "end": null}
+{"question": "Hiện có bao nhiêu đơn dịch vụ vận chuyển?", "metric": "orders_transport", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn thuê xe?", "metric": "orders_rental", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don thue xe?", "metric": "orders_rental", "role": "MGR", "start": null, "end": null}
+{"question": "Tổng số đơn cho thuê xe là mấy?", "metric": "orders_rental", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn kho?", "metric": "orders_warehouse", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don kho?", "metric": "orders_warehouse", "role": "MGR", "start": null, "end": null}
+{"question": "Hiện có mấy đơn dịch vụ kho?", "metric": "orders_warehouse", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn đang chờ thực hiện?", "metric": "orders_confirmed", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don dang cho thuc hien?", "metric": "orders_confirmed", "role": "MGR", "start": null, "end": null}
+{"question": "Có bao nhiêu đơn đã xác nhận nhưng chưa triển khai?", "metric": "orders_confirmed", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn đang thực hiện?", "metric": "orders_in_progress", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don dang thuc hien?", "metric": "orders_in_progress", "role": "MGR", "start": null, "end": null}
+{"question": "Hiện có mấy đơn đang xử lý?", "metric": "orders_in_progress", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn đã hoàn tất?", "metric": "orders_completed", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don da hoan tat?", "metric": "orders_completed", "role": "MGR", "start": null, "end": null}
+{"question": "Tổng số đơn đã xong là bao nhiêu?", "metric": "orders_completed", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn hoàn tất trong kỳ?", "metric": "orders_completed_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Co bao nhieu don hoan tat trong ky?", "metric": "orders_completed_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Trong khoảng ngày này, có mấy đơn vừa hoàn thành?", "metric": "orders_completed_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Cho biết số chuyến đang thực hiện?", "metric": "trips_active", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu chuyen dang thuc hien?", "metric": "trips_active", "role": "MGR", "start": null, "end": null}
+{"question": "Hiện có bao nhiêu chuyến đang chạy?", "metric": "trips_active", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số chuyến quá hạn?", "metric": "trips_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu chuyen qua han?", "metric": "trips_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Có mấy chuyến bị trễ tiến độ?", "metric": "trips_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số xe thuê đã bàn giao?", "metric": "rentals_active", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu xe thue da ban giao?", "metric": "rentals_active", "role": "MGR", "start": null, "end": null}
+{"question": "Số hồ sơ thuê xe đã giao cho khách là bao nhiêu?", "metric": "rentals_active", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số xe thuê quá hạn?", "metric": "rentals_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu xe thue qua han?", "metric": "rentals_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Có bao nhiêu xe thuê trả muộn?", "metric": "rentals_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số xe đang sử dụng?", "metric": "vehicles_in_use", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu xe dang su dung?", "metric": "vehicles_in_use", "role": "MGR", "start": null, "end": null}
+{"question": "Có mấy xe đang bận phục vụ?", "metric": "vehicles_in_use", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số xe bảo dưỡng?", "metric": "vehicles_maintenance", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu xe bao duong?", "metric": "vehicles_maintenance", "role": "MGR", "start": null, "end": null}
+{"question": "Số xe đang bảo trì là bao nhiêu?", "metric": "vehicles_maintenance", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số lô còn hàng?", "metric": "lots_stock", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu lo con hang?", "metric": "lots_stock", "role": "MGR", "start": null, "end": null}
+{"question": "Có mấy lô kho vẫn còn tồn?", "metric": "lots_stock", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số tổng còn phải thu?", "metric": "receivables_balance", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu tong con phai thu?", "metric": "receivables_balance", "role": "MGR", "start": null, "end": null}
+{"question": "Tổng tiền khách còn nợ hiện tại là bao nhiêu?", "metric": "receivables_balance", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số đơn quá hạn thanh toán?", "metric": "receivables_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Co bao nhieu don qua han thanh toan?", "metric": "receivables_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Có bao nhiêu đơn đã quá hạn thu tiền?", "metric": "receivables_overdue", "role": "MGR", "start": null, "end": null}
+{"question": "Cho biết số thu ròng trong kỳ?", "metric": "payments_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Co bao nhieu thu rong trong ky?", "metric": "payments_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
+{"question": "Tổng tiền thực thu sau hoàn trả trong khoảng ngày chọn?", "metric": "payments_period", "role": "MGR", "start": "2026-11-01", "end": "2026-12-31"}
