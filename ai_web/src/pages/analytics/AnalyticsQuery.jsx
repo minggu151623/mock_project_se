@@ -1,6 +1,10 @@
-import { useState } from 'react';
-import { ai } from '../../api.js';
+import { useEffect, useState } from 'react';
+import { ai, request } from '../../api.js';
 import FallbackNotice from '../../components/FallbackNotice.jsx';
+
+const formatTime = value => (value
+  ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })
+  : '—');
 
 export default function AnalyticsQuery() {
   const [question, setQuestion] = useState('');
@@ -10,6 +14,16 @@ export default function AnalyticsQuery() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [correction, setCorrection] = useState('');
+  // Danh sách chỉ số lấy từ dashboard của chính tài khoản, khớp với danh sách backend cho phép hỏi.
+  const [metrics, setMetrics] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    request('/api/fe2/dashboard')
+      .then(data => { if (alive) setMetrics(data.metrics || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const ask = async event => {
     event.preventDefault();
@@ -37,6 +51,11 @@ export default function AnalyticsQuery() {
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
   const out = data?.result.output;
+  const titleOf = key => metrics.find(m => m.metric === key)?.title || key;
+  const suggested = error?.details?.available_metrics;
+  // Ví dụ ưu tiên chỉ số hiện tại để câu mẫu hỏi được ngay, không cần chọn ngày.
+  const sample = metrics.find(m => !m.period) || metrics[0];
+  const example = sample ? `Ví dụ: Cho biết ${sample.title.toLowerCase()}` : 'Hỏi về một chỉ số trên dashboard';
   return (
     <div>
       <h1>Hỏi số liệu vận hành</h1>
@@ -45,8 +64,21 @@ export default function AnalyticsQuery() {
         <label className="field">
           <span className="label">Câu hỏi</span>
           <input className="grow" value={question} onChange={e => setQuestion(e.target.value)}
-                 placeholder="Ví dụ: Có bao nhiêu chuyến quá hạn?" minLength={5} maxLength={500} required />
+                 placeholder={example} minLength={5} maxLength={500} required />
         </label>
+        {metrics.length > 0 && (
+          <div className="field">
+            <span className="label">Chỉ số bạn hỏi được</span>
+            <div className="toolbar">
+              {metrics.map(m => (
+                <button key={m.metric} type="button" className="btn ghost small"
+                        onClick={() => setQuestion(`Cho biết ${m.title.toLowerCase()}`)}>
+                  {m.title}{m.period ? ' (theo kỳ)' : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="toolbar">
           <label>Ngày bắt đầu <input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
           <label>Ngày kết thúc <input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label>
@@ -54,13 +86,15 @@ export default function AnalyticsQuery() {
         </div>
       </form>
       <FallbackNotice error={error} />
-      {error && !error.isFallback && <p role="alert" className="card">{error.message}</p>}
+      {suggested?.length > 0 && (
+        <p className="card">Các chỉ số tài khoản của bạn hỏi được: {suggested.map(titleOf).join(', ')}.</p>
+      )}
       {out && <>
         <section className="card" aria-live="polite">
           <h2>{out.title}</h2>
           <p><strong>{Number(out.value).toLocaleString('vi-VN')}{out.metric === 'receivables_balance' || out.metric === 'payments_period' ? ' VND' : ''}</strong></p>
           <p>Cách hiểu: {out.interpretation}</p>
-          <p className="muted">Bộ lọc: {out.start ? `${out.start} đến ${out.end}` : 'số liệu hiện tại'} · Thời điểm tra cứu: {out.updated_at}</p>
+          <p className="muted">Bộ lọc: {out.start ? `${out.start} đến ${out.end}` : 'số liệu hiện tại'} · Thời điểm tra cứu: {formatTime(out.updated_at)}</p>
           <p className="muted">Nguồn: <code>{out.source}</code> · Chỉ số: <code>{out.metric}</code></p>
           {out.items?.length > 0 && <details><summary>Xem {out.items.length} dòng đầu (tổng {out.total})</summary>
             <pre className="pre">{JSON.stringify(out.items, null, 2)}</pre></details>}
