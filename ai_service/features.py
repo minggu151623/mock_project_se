@@ -79,6 +79,21 @@ WAA04_CHANGE_ANALYSIS = register(FeatureSpec(
     roles=frozenset({"SAL", "MGR"}),
 ))
 
+WAA01_REQUEST_COMPLETION = register(FeatureSpec(
+    name="waa01_request_completion",
+    title="Agent hoàn thiện yêu cầu dịch vụ",
+    owner="AI5",
+    roles=frozenset({"SAL"}),
+    max_agent_steps=10,
+))
+
+WAA03_COMPLAINT_TRIAGE = register(FeatureSpec(
+    name="waa03_complaint_triage",
+    title="Tiếp nhận và phân luồng khiếu nại",
+    owner="AI5",
+    roles=frozenset({"SAL", "MGR"}),
+))
+
 # ---------- AI1: Tiếp nhận và hiểu yêu cầu khách hàng (Section 1) ----------
 
 AI1_INTAKE = register(FeatureSpec(
@@ -130,4 +145,13 @@ MAA01_QUERY = register(FeatureSpec(
 MAA02_BULLETIN = register(FeatureSpec(
     name="maa02_morning_bulletin", title="Bản tin vận hành đầu ngày", owner="AI6",
     roles=frozenset({"MGR"}),
+))
+
+# AI3 – Section 3: xử lý chứng từ thông minh. Chỉ đọc dữ liệu core.
+AI3_DOCUMENT_PROCESSING = register(FeatureSpec(
+    name="ai3_document_processing",
+    title="Xử lý chứng từ thông minh",
+    owner="AI3",
+    roles=frozenset({"SAL", "DSP", "WHS", "FIN", "MGR"}),
+    automation_level="A0",
 ))
