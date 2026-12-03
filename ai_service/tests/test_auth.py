@@ -16,8 +16,36 @@ def test_invalid_token_is_rejected_by_core(ai):
 def test_me_lists_only_features_for_user_roles(ai, login):
     sal = ai.get("/ai/me", headers=login("sal1")).json()
     assert sal["username"] == "sal1" and sal["roles"] == ["SAL"]
-    assert [f["name"] for f in sal["features"]] == ["demo_request_summary", "ai1_customer_intake"]
-    assert ai.get("/ai/me", headers=login("dsp1")).json()["features"] == []
+    # Danh sách lấy từ registry, để mỗi phần thêm tính năng không phải sửa test này.
+    from ai_service.features import FEATURES
+
+    def expected(roles):
+        return [f.name for f in FEATURES.values() if f.roles & roles]
+
+    assert [f["name"] for f in sal["features"]] == expected({"SAL"})
+    assert "demo_request_summary" in expected({"SAL"})
+    dsp = [f["name"] for f in ai.get("/ai/me", headers=login("dsp1")).json()["features"]]
+    assert dsp == expected({"DSP"}) and "demo_request_summary" not in dsp
+    adm = [f["name"] for f in ai.get("/ai/me", headers=login("adm1")).json()["features"]]
+    assert adm == expected({"ADM"})
+
+    sal_names = {f["name"] for f in sal["features"]}
+    assert "demo_request_summary" in sal_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= sal_names
+    assert "maa01_query" in sal_names and "maa02_morning_bulletin" not in sal_names
+
+    dsp_names = {f["name"] for f in ai.get("/ai/me", headers=login("dsp1")).json()["features"]}
+    assert "demo_request_summary" not in dsp_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_record_assistant", "ai2_doc_compare"} <= dsp_names
+    assert "maa01_query" in dsp_names and "maa02_morning_bulletin" not in dsp_names
+
+    adm_names = {f["name"] for f in ai.get("/ai/me", headers=login("adm1")).json()["features"]}
+    assert "demo_request_summary" not in adm_names
+    assert "ai2_record_assistant" not in adm_names
+    assert {"ai2_knowledge_qa", "ai2_template_finder", "ai2_doc_compare"} <= adm_names
+    assert "maa01_query" not in adm_names and "maa02_morning_bulletin" not in adm_names
+    mgr_names = {f["name"] for f in ai.get("/ai/me", headers=login("mgr1")).json()["features"]}
+    assert {"maa01_query", "maa02_morning_bulletin"} <= mgr_names
 
 
 def test_session_cookie_from_core_login_works(ai, core_http):

@@ -176,6 +176,14 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
             raise NotFound("Không có kết quả AI này.", details={"code": code})
         if row["username"] != username:
             raise Conflict("Chỉ người tạo kết quả mới gửi feedback cho kết quả này.", code="NOT_RESULT_OWNER")
+        corrected_json = dumps(corrected) if corrected is not None else None
+        duplicate = conn.execute(
+            "SELECT 1 FROM ai_feedback WHERE result_code=? AND result_version=? AND decision=? "
+            "AND corrected_json IS ? AND comment IS ? AND username=? LIMIT 1",
+            (code, result_version, decision, corrected_json, comment, username),
+        ).fetchone()
+        if duplicate:
+            return get_result(conn, code)
         if row["result_version"] != result_version:
             raise Conflict("Kết quả đã thay đổi. Tải lại trước khi phản hồi.", code="VERSION_CONFLICT",
                            details={"current_version": row["result_version"]})
@@ -183,8 +191,7 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
         conn.execute(
             "INSERT INTO ai_feedback(result_code, result_version, decision, corrected_json, comment, username, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (code, result_version, decision, dumps(corrected) if corrected is not None else None, comment,
-             username, to_db(now)),
+            (code, result_version, decision, corrected_json, comment, username, to_db(now)),
         )
         conn.execute("UPDATE ai_results SET status=?, result_version=result_version+1 WHERE code=?", (status, code))
     return get_result(conn, code)
@@ -211,6 +218,17 @@ def tokens_used_since(conn, username: str, since: datetime) -> int:
     return int(row[0])
 
 
+def feedback_summary(conn, *, since: datetime) -> list[dict]:
+    """Feedback events by feature, including features without model calls.
+
+    Events are not unique results or a model accuracy measurement.
+    """
+    return [dict(r) for r in conn.execute(
+        "SELECT r.feature, SUM(f.decision='ACCEPT') AS accepted, SUM(f.decision='EDIT') AS edited, "
+        "SUM(f.decision='REJECT') AS rejected FROM ai_feedback f JOIN ai_results r ON r.code=f.result_code "
+        "WHERE f.created_at >= ? GROUP BY r.feature ORDER BY r.feature", (to_db(since),)).fetchall()]
+
+
 def usage_summary(conn, *, since: datetime) -> list[dict]:
     rows = conn.execute(
         "SELECT feature, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens, "
@@ -218,10 +236,7 @@ def usage_summary(conn, *, since: datetime) -> list[dict]:
         "SUM(CASE WHEN outcome != 'OK' THEN 1 ELSE 0 END) AS errors, MAX(latency_ms) AS max_latency_ms "
         "FROM llm_usage WHERE created_at >= ? GROUP BY feature, model ORDER BY feature",
         (to_db(since),)).fetchall()
-    feedback = {r["feature"]: dict(r) for r in conn.execute(
-        "SELECT r.feature, SUM(f.decision='ACCEPT') AS accepted, SUM(f.decision='EDIT') AS edited, "
-        "SUM(f.decision='REJECT') AS rejected FROM ai_feedback f JOIN ai_results r ON r.code=f.result_code "
-        "WHERE f.created_at >= ? GROUP BY r.feature", (to_db(since),)).fetchall()}
+    feedback = {r["feature"]: r for r in feedback_summary(conn, since=since)}
     out = []
     for r in rows:
         item = dict(r)

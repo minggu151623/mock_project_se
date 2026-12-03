@@ -38,6 +38,14 @@ Quy tắc bắt buộc:
 
 
 @dataclass(frozen=True)
+class MediaInput:
+    """Một tệp ảnh/PDF gửi kèm nội dung lời nhắc đa phương thức."""
+
+    data: bytes
+    mime_type: str
+
+
+@dataclass(frozen=True)
 class ProviderCall:
     feature: str
     system: str
@@ -47,6 +55,7 @@ class ProviderCall:
     max_output_tokens: int
     timeout_s: float
     untrusted: dict[str, str]  # bản đã che, để FakeProvider dựng câu trả lời
+    media: tuple[MediaInput, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -166,7 +175,11 @@ class GeminiProvider:
                                        retry_options=t.HttpRetryOptions(attempts=1)),
         )
         try:
-            resp = self.client.models.generate_content(model=self.model, contents=call.user_message, config=config)
+            contents: str | list = call.user_message
+            if call.media:
+                contents = [call.user_message]
+                contents.extend(t.Part.from_bytes(data=item.data, mime_type=item.mime_type) for item in call.media)
+            resp = self.client.models.generate_content(model=self.model, contents=contents, config=config)
         except _timeout_errors() as exc:
             raise ProviderTimeout(str(exc)) from exc
         except self._errors.APIError as exc:
@@ -253,7 +266,7 @@ class LLMGateway:
 
     def generate(self, conn, *, user: AIUser, feature: str, prompt_version: str, task: str,
                  untrusted: dict[str, str], output_model: type[BaseModel], now: datetime,
-                 system_extra: str = "") -> LLMResult:
+                 system_extra: str = "", media: tuple[MediaInput, ...] = ()) -> LLMResult:
         from . import features
 
         spec = features.get(feature)
@@ -266,7 +279,7 @@ class LLMGateway:
             feature=feature, system=BASE_RULES + ("\n\n" + system_extra.strip() if system_extra else ""),
             user_message=message, schema=schema, output_model=output_model,
             max_output_tokens=self.settings.llm_max_output_tokens, timeout_s=self.settings.llm_timeout_s,
-            untrusted=masked,
+            untrusted=masked, media=media,
         )
         started = time.monotonic()
         outcome, res = "ERROR", None
