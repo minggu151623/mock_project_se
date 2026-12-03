@@ -201,3 +201,35 @@ def test_reversed_payment_does_not_block_cancel():
     pays = [{"code": "PAY-1", "status": "REVERSED", "reversal_of": None},
             {"code": "PAY-2", "status": "POSTED", "reversal_of": "PAY-1"}]
     assert change.evaluate(_order(payments=pays), {"change_type": "CANCEL"}, None)["decision"] == "ALLOWED"
+
+
+# ---------- Hàm kiểm BR-15 dùng chung (cho OKA-04 và các tính năng khác) ----------
+
+
+@pytest.mark.parametrize("status,op_status,paid,charge,expected", [
+    ("CONFIRMED", "UNASSIGNED", False, None, True),
+    ("CONFIRMED", "ASSIGNED", True, None, False),
+    ("CONFIRMED", "ASSIGNED", False, "PENDING", False),
+    ("CONFIRMED", "ASSIGNED", False, "REJECTED", True),
+    ("IN_PROGRESS", "PICKED_UP", False, None, False),
+    ("COMPLETED", "COMPLETED", False, None, False),
+    ("CANCELLED", "CANCELLED", False, None, False),
+])
+def test_cancel_eligibility_agrees_with_waa04_matrix(status, op_status, paid, charge, expected):
+    pay = [{"code": "PAY-1", "status": "POSTED", "reversal_of": None}] if paid else []
+    charges = [{"code": "CHG-1", "status": charge}] if charge else []
+    order = _order(status, op_status, payments=pay, charges=charges)
+    got = change.cancel_eligibility(order)
+    assert got["can_cancel"] is expected
+    assert got["decision"] == change.evaluate(order, {"change_type": "CANCEL"}, None)["decision"]
+    if not expected:
+        assert got["reasons"] and set(got["rules"]) & {"BR-15", "BR-13", "SRS-4.2"}
+
+
+def test_cancel_eligibility_on_real_order_matches_analysis(ai, login, data, core_http):
+    order = data.transport(vn(14), vn(18))
+    data.pay(order["code"], 100_000, vn(7, 30))
+    detail = core_http.get(f"/api/sales/orders/{order['code']}", headers=login("sal1")).json()
+    got = change.cancel_eligibility(detail)
+    analysis = _out(_analyze(ai, login, order_code=order["code"], change_type="CANCEL", description="Khách hủy."))
+    assert got["can_cancel"] is False and got["decision"] == analysis["decision"] == "BLOCKED"
