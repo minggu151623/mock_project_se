@@ -187,11 +187,11 @@ class CoreData:
             return sales.propose_charge(self.conn, order_code, amount_vnd=amount, reason="Chờ thêm giờ",
                                         evidence=[code], roles={"SAL"}, actor="sal1", now=self.now)
 
-    def new_request(self) -> dict:
+    def new_request(self, phone: str = "0908333444", email: str | None = None) -> dict:
         with write_tx(self.conn):
             return sales.create_request(
                 self.conn, service_type="RENTAL", source="INTERNAL",
-                contact={"name": "Khách lẻ", "contact_name": "Anh B", "phone": "0908333444", "email": None},
+                contact={"name": "Khách lẻ", "contact_name": "Anh B", "phone": phone, "email": email},
                 service_data={"vehicle_type": "TRUCK_2T", "min_capacity_kg": 500,
                               "requested_start": vn(8, day=3).isoformat(), "requested_end": vn(17, day=3).isoformat(),
                               "purpose": "Chuyển nhà"}, actor="sal1", now=self.now)

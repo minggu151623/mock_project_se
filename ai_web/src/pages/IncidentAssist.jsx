@@ -20,6 +20,7 @@ const TYPES = {
 export default function IncidentAssist() {
   const [trip, setTrip] = useState('');
   const [text, setText] = useState('');
+  const [evidence, setEvidence] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,10 @@ export default function IncidentAssist() {
     setError(null);
     setData(null);
     try {
-      setData(await ai.incidentAnalyze({ trip_code: trip.trim().toUpperCase(), description: text }));
+      const body = { trip_code: trip.trim().toUpperCase(), description: text };
+      const ev = evidence.trim().toUpperCase();
+      if (ev) body[ev.startsWith('IDP-') ? 'document_code' : 'attachment_code'] = ev;
+      setData(await ai.incidentAnalyze(body));
     } catch (err) {
       setError(err);
     } finally {
@@ -59,6 +63,10 @@ export default function IncidentAssist() {
           <label>Mã chuyến
             <input placeholder="TRP-000001" value={trip} onChange={e => setTrip(e.target.value)}
                    pattern="[Tt][Rr][Pp]-\d{6}" required />
+          </label>
+          <label>Chứng từ cần tóm tắt (nếu có)
+            <input placeholder="ATT-000001 (tệp trên hệ thống) hoặc IDP-000001 (chứng từ đã tải lên AI)" value={evidence}
+                   onChange={e => setEvidence(e.target.value)} pattern="([Aa][Tt][Tt]|[Ii][Dd][Pp])-\d{6}" />
           </label>
           <label>Mô tả sự cố
             <textarea rows={4} value={text} onChange={e => setText(e.target.value)} minLength={10} maxLength={3000}
@@ -124,6 +132,33 @@ export default function IncidentAssist() {
               )}
             </section>
           </div>
+
+          {(out.evidence_summary || out.sop?.items?.length > 0) && (
+            <div className="row2">
+              {out.evidence_summary && (
+                <section className="card">
+                  <h3>Tóm tắt chứng từ (AI3)</h3>
+                  {out.evidence_summary.status === 'OK' ? (
+                    <>
+                      <p className="small">Loại: {out.evidence_summary.document_type} · kết quả <span className="code">{out.evidence_summary.result_code}</span></p>
+                      {out.evidence_summary.summary_points.length === 0 ? <p className="muted">Không có ý tóm tắt.</p> : (
+                        <ul className="list">{out.evidence_summary.summary_points.map((p, i) => <li key={i}>{p.text || JSON.stringify(p)}</li>)}</ul>
+                      )}
+                      {out.evidence_summary.unreadable_fields.length > 0 && <p className="hint">{out.evidence_summary.unreadable_fields.join('; ')}</p>}
+                    </>
+                  ) : <p className="hint">Chưa tóm tắt được chứng từ: {out.evidence_summary.reason}</p>}
+                </section>
+              )}
+              {out.sop?.items?.length > 0 && (
+                <section className="card">
+                  <h3>Đoạn quy trình liên quan (OKA)</h3>
+                  <ul className="list">
+                    {out.sop.items.map((d, i) => <li key={i}><span className="code">{d.doc_code}</span> v{d.version} · {d.section_title}<div className="quote">{d.excerpt}</div></li>)}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
 
           <section className="card">
             <header className="card-head"><h3>Biên bản nháp ({report.template})</h3><span className="chip chip-open">{report.status}</span></header>

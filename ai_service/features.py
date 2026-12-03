@@ -79,6 +79,14 @@ WAA04_CHANGE_ANALYSIS = register(FeatureSpec(
     roles=frozenset({"SAL", "MGR"}),
 ))
 
+WAA01_REQUEST_COMPLETION = register(FeatureSpec(
+    name="waa01_request_completion",
+    title="Agent hoàn thiện yêu cầu dịch vụ",
+    owner="AI5",
+    roles=frozenset({"SAL"}),
+    max_agent_steps=10,
+))
+
 WAA03_COMPLAINT_TRIAGE = register(FeatureSpec(
     name="waa03_complaint_triage",
     title="Tiếp nhận và phân luồng khiếu nại",

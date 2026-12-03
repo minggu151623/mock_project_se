@@ -13,7 +13,7 @@ from pydantic import Field, StringConstraints
 
 from .api_common import Body, get_conn, now_of, user_dep
 from .auth import AIUser
-from .waa import change, complaint, incident, reconcile
+from .waa import change, complaint, incident, reconcile, request_completion
 from .waa.common import vn_date
 
 router = APIRouter(prefix="/ai/waa", tags=["AI5 – Agent theo quy trình"])
@@ -88,14 +88,43 @@ def reconcile_run_detail(code: RunCode, request: Request, user: AIUser = Depends
 class IncidentIn(Body):
     trip_code: str = Field(pattern=r"^TRP-\d{6}$")
     description: str = Field(min_length=10, max_length=3000)
+    # Chứng từ cần tóm tắt (tùy chọn): mã tệp trên core hoặc mã chứng từ đã tải lên AI3.
+    attachment_code: str | None = Field(default=None, pattern=r"^ATT-\d{6}$")
+    document_code: str | None = Field(default=None, pattern=r"^IDP-\d{6}$")
+    external_data_approved: bool = False
 
 
 @router.post("/incidents/analyze")
 def incident_analyze(body: IncidentIn, request: Request, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
     now = _guard(request, conn, user, incident.FEATURE)
     st = request.app.state
+    evidence = None
+    if body.attachment_code or body.document_code:
+        evidence = {k: v for k, v in (("attachment_code", body.attachment_code),
+                                      ("document_code", body.document_code)) if v}
+        evidence["external_data_approved"] = body.external_data_approved
     return incident.analyze(conn, core=st.core, gateway=st.gateway, user=user, trip_code=body.trip_code,
-                            description=body.description, settings=st.settings, now=now)
+                            description=body.description, settings=st.settings, now=now, evidence=evidence)
+
+
+# ---------- WAA-01 hoàn thiện yêu cầu ----------
+
+
+class RequestCompletionIn(Body):
+    message: str = Field(min_length=1, max_length=5000)
+    contact: dict = Field(default_factory=dict)
+    request_code: str | None = Field(default=None, pattern=r"^REQ-\d{6}$")
+    ignore_duplicates: bool = False
+
+
+@router.post("/requests/complete")
+def request_complete(body: RequestCompletionIn, request: Request, user: AIUser = Depends(user_dep),
+                     conn=Depends(get_conn)):
+    now = _guard(request, conn, user, request_completion.FEATURE)
+    st = request.app.state
+    return request_completion.analyze(conn, core=st.core, gateway=st.gateway, user=user, message=body.message,
+                                      contact=body.contact, request_code=body.request_code,
+                                      ignore_duplicates=body.ignore_duplicates, settings=st.settings, now=now)
 
 
 # ---------- WAA-03 khiếu nại ----------
