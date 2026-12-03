@@ -69,6 +69,31 @@ Tài liệu API: http://localhost:8800/docs
 | `AI_MAX_AGENT_STEPS` | `10` | Số bước tối đa của Agent |
 | `AI_PENDING_TTL_MINUTES` | `30` | Hạn xác nhận một đề xuất ghi |
 | `AI_SVC_USERNAME`, `AI_SVC_PASSWORD` | trống | Tài khoản dịch vụ cho job nền |
+| `AI_MAA02_RUN_AT` | `07:00` | Giờ chạy bản tin MAA-02, múi giờ Asia/Ho_Chi_Minh |
+
+### MAA-02 — Bản tin vận hành đầu ngày
+
+MAA-02 is deterministic and does not call an LLM. It reads the dashboard and paginated
+operational lists through Core APIs using the signed-in MGR for manual generation, or
+`AI_SVC_USERNAME` / `AI_SVC_PASSWORD` for the daily worker. The service account needs
+DSP, FIN, and WHS roles for the role-scoped source APIs; it does not need MGR. The worker
+only sends GET requests to Core. Core roles do not offer read-only variants.
+
+- Critical: overdue transport trips and overdue vehicle rentals.
+- High: confirmed orders and warehouse lots waiting for receipt.
+- Counts for overdue trips, overdue rentals, and confirmed orders must match their
+  corresponding dashboard metrics before a snapshot is saved. The dashboard has no
+  metric for waiting-receipt lots, so that count is explicitly sourced from the lot-list API.
+- Snapshots, per-manager viewed state, and local assignment state are stored only in
+  the AI database. Assignments in this bulletin do not notify staff or write to Core.
+- Start the AI service as usual to enable the daily worker; configure a dedicated
+  service account with DSP, FIN, and WHS roles and its credentials in the process
+  environment. The worker catches up once on startup if today's scheduled time has
+  passed and skips dates already completed.
+- MGR users can generate/update today's snapshot from the AI web page. The 10-day pilot
+  baseline is `ai_eval/analytics/bulletin_cases.jsonl`; run
+  `python -m ai_eval.analytics.evaluate_bulletin` to compare today's snapshot with Core
+  and review 10-day critical coverage. The pilot cannot pass until ten daily snapshots exist.
 
 Khi có API key, dùng Gemini thật theo 3 bước:
 
