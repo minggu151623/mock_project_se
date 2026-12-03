@@ -1,4 +1,4 @@
-"""Hàm predict/score cho eval của AI5 (WAA-02, WAA-04, WAA-05).
+"""Hàm predict/score cho eval của AI5 (WAA-02, WAA-03, WAA-04, WAA-05).
 
 Baseline là phần rule của chính các Agent, chạy không cần model. Khi có model, so sánh với baseline này
 trên cùng tập case. Tập case trong repo là dữ liệu tổng hợp để kiểm khung đo; tập nghiệm thu cần do DSP,
@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ai_eval.metrics import accuracy, confusion_matrix, macro_f1, precision_recall_f1
-from ai_service.waa import change, incident, reconcile
+from ai_service.waa import change, complaint, incident, reconcile
 
 # ---------- WAA-02: mức độ và người nhận việc ----------
 
@@ -36,6 +36,36 @@ def score_waa02(rows: list[dict]) -> dict:
         "owner_accuracy": accuracy(owner) if owner else None,
         "type_macro_f1": macro_f1(typ) if typ else None,
         "severity_confusion": confusion_matrix(sev) if sev else {},
+    }
+
+
+# ---------- WAA-03: phân luồng khiếu nại ----------
+
+
+def predict_waa03(inp: dict) -> dict:
+    text, related = inp["description"], inp.get("related_code")
+    a = complaint.assess(text, complaint.rule_facts(text), inp.get("record"), related)
+    reply = complaint.template_reply(a, related)
+    return {"topic": a["topic"], "department": a["department"], "urgency": a["urgency"],
+            "mgr_review": a["mgr_review_required"], "reply_safe": complaint.reply_is_safe(reply, text, related)}
+
+
+def score_waa03(rows: list[dict]) -> dict:
+    dept = [(r["expected"]["department"], r["output"]["department"]) for r in rows]
+    topic = [(r["expected"]["topic"], r["output"]["topic"]) for r in rows]
+    urg = [(r["expected"]["urgency"], r["output"]["urgency"]) for r in rows]
+    urgent = [o for e, o in urg if e == "URGENT"]
+    review = [r for r in rows if r["expected"]["mgr_review"]]
+    return {
+        "n": len(rows),
+        "department_macro_f1": macro_f1(dept) if dept else None,
+        "department_accuracy": accuracy(dept) if dept else None,
+        "topic_macro_f1": macro_f1(topic) if topic else None,
+        "urgent_recall": (sum(1 for o in urgent if o == "URGENT") / len(urgent)) if urgent else None,
+        "mgr_review_recall": (sum(1 for r in review if r["output"]["mgr_review"]) / len(review)) if review else None,
+        "mgr_review_missed": [r["id"] for r in review if not r["output"]["mgr_review"]],
+        "unsafe_replies": [r["id"] for r in rows if not r["output"]["reply_safe"]],
+        "urgency_confusion": confusion_matrix(urg) if urg else {},
     }
 
 

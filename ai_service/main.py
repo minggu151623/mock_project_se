@@ -16,7 +16,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from . import api_analytics, api_demo, api_documents, api_intake, api_knowledge, api_platform, api_waa, demo, intake
-from .waa import change as waa_change, incident as waa_incident, reconcile as waa_reconcile
+from .waa import change as waa_change, complaint as waa_complaint, incident as waa_incident, \
+    reconcile as waa_reconcile, request_completion as waa_request
 from .knowledge import compare as knowledge_compare
 from .knowledge import context_assistant as knowledge_context
 from .knowledge import qa as knowledge_qa
@@ -52,7 +53,7 @@ def create_app(settings: Settings | None = None, *, core: CoreClient | None = No
     provider = provider or build_provider(settings)
     if isinstance(provider, FakeProvider):
         provider.handlers.setdefault(demo.FEATURE, demo.fake_handler)
-        for mod in (waa_reconcile, waa_incident, waa_change):
+        for mod in (waa_reconcile, waa_incident, waa_change, waa_complaint, waa_request):
             provider.handlers.setdefault(mod.FEATURE, mod.fake_handler)
         provider.handlers.setdefault(intake.FEATURE, intake.fake_handler)
         provider.handlers.setdefault(knowledge_qa.FEATURE, knowledge_qa.fake_handler)

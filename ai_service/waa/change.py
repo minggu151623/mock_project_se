@@ -182,6 +182,18 @@ def evaluate(order: dict, change: dict, schedule: dict | None, user: AIUser | No
             "options": list(dict.fromkeys(options)), "approvals": approvals, "rule_version": RULE_VERSION}
 
 
+def cancel_eligibility(order: dict) -> dict:
+    """Đơn còn hủy được bằng thao tác chuẩn không (BR-15). Dùng chung cho WAA-04 và các tính năng khác (OKA-04).
+
+    `order` là chi tiết đơn của `GET /api/sales/orders/{code}`. Hàm chạy đúng ma trận hủy của `evaluate`, nên mọi
+    nơi gọi hàm này đều kết luận giống WAA-04. Chỉ đọc dữ liệu đầu vào, không gọi core, không cần model.
+    """
+    ev = evaluate(order, {"change_type": "CANCEL"}, None)
+    return {"can_cancel": ev["decision"] == "ALLOWED", "decision": ev["decision"],
+            "decision_label": ev["decision_label"], "reasons": ev["blocked_reasons"],
+            "rules": [c["ref"] for c in ev["rules"]], "approver_role": "MGR", "rule_version": RULE_VERSION}
+
+
 def _reschedule(st, op, op_code, op_kind, change, schedule, user, block, need_exception, options, approvals,
                 cites) -> bool:
     new_start, new_end = parse_dt(change.get("new_start")), parse_dt(change.get("new_end"))

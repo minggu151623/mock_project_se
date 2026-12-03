@@ -12,6 +12,7 @@ chứng từ còn thiếu → checklist và thông báo nháp → DSP/MGR quyế
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -21,7 +22,9 @@ from .. import features, store
 from ..agent.runtime import AgentRunner, ScriptedPolicy, Step, Stop, Tool, ToolContext
 from ..auth import AIUser
 from ..core_client import core_path
-from ..errors import AIUnavailable, Conflict
+from ..documents import processing as documents
+from ..errors import AIError, AIUnavailable, Conflict
+from ..knowledge.tools import TraCuuQuyDinhIn, tra_cuu_quy_dinh
 from ..llm import LLMGateway, ProviderCall
 from .common import (core_read, doc_cite, find_document, has_commitment, iso_utc, numbers_grounded, parse_dt,
                      rule_cite, screen, srs)
@@ -356,10 +359,52 @@ def _assess(ctx: ToolContext, args: AssessArgs) -> dict:
 
 
 def _documents(ctx: ToolContext, _: BaseModel) -> dict:
+    """Tài liệu theo mã cố định (khuôn biên bản) và đoạn SOP liên quan qua tool `tra_cuu_quy_dinh` của Section 2."""
     docs = [d for d in (find_document(c, ctx.user.roles) for c in DOC_CODES) if d]
     missing = [c for c in DOC_CODES if c not in {d["code"] for d in docs}]
+    sources = [f"business_documents/{d['code']}" for d in docs]
+    kind = (ctx_state(ctx).get("assessment") or {}).get("incident_type", "OTHER")
+    sop = {"mode": "UNAVAILABLE", "items": [], "citations": []}
+    try:
+        found = tra_cuu_quy_dinh(ctx, TraCuuQuyDinhIn(
+            query=f"Xử lý sự cố vận tải: {TYPE_LABELS[kind]}. Các bước, người nhận việc và biên bản",
+            doc_types=["SOP", "POL", "TPL"], top_k=3))
+        sop = {"mode": "OKA_TOOL", "citations": found["citations"],
+               "items": [{k: i[k] for k in ("doc_code", "version", "section_title", "excerpt")}
+                         for i in found["items"]]}
+        sources += found["sources"]
+    except Exception:  # chỉ mục tri thức chưa sẵn sàng: vẫn còn tài liệu theo mã
+        pass
     return {"documents": [{k: d[k] for k in ("code", "title", "version", "effective_date")} for d in docs],
-            "missing_documents": missing, "sources": [f"business_documents/{d['code']}" for d in docs]}
+            "missing_documents": missing, "sop": sop, "sources": sources}
+
+
+class EvidenceArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trip_code: str = Field(pattern=r"^TRP-\d{6}$")
+    description: str = Field(min_length=10, max_length=3000)
+    attachment_code: str | None = Field(default=None, pattern=r"^ATT-\d{6}$")
+    document_code: str | None = Field(default=None, pattern=r"^IDP-\d{6}$")
+    external_data_approved: bool = False
+
+
+def _evidence(ctx: ToolContext, args: EvidenceArgs) -> dict:
+    """Tóm tắt chứng từ đính kèm bằng tool `tom_tat_chung_tu` của Section 3. Lỗi thì ghi lý do, không dừng Agent."""
+    try:
+        res = documents.tom_tat_chung_tu(
+            ctx.conn, core=ctx.core, gateway=ctx.gateway, user=ctx.user, settings=ctx.settings, now=ctx.now,
+            document_code=args.document_code, attachment_code=args.attachment_code,
+            incident_description=args.description, record_type="TRIP", record_code=args.trip_code,
+            external_data_approved=args.external_data_approved)
+    except AIError as exc:
+        return {"evidence": {"status": "UNAVAILABLE", "reason": exc.message, "code": exc.code}}
+    ext = res["extraction"]
+    return {"evidence": {"status": "OK", "result_code": res["result"]["code"],
+                         "document_type": ext.get("document_type"),
+                         "summary_points": ext.get("summary_points", []),
+                         "unreadable_fields": ext.get("unreadable_fields", []),
+                         "checks": ext.get("checks")},
+            "sources": [f"AI3 {res['result']['code']}"]}
 
 
 def _draft(ctx: ToolContext, args: TextArgs) -> dict:
@@ -393,7 +438,7 @@ def ctx_state(ctx: ToolContext) -> dict:
         if item["outcome"] != "OK":
             continue
         res = item["result"]
-        for key in ("trip", "facts", "assessment", "documents"):
+        for key in ("trip", "facts", "assessment", "documents", "evidence"):
             if key in res:
                 st[key] = res[key]
         if "next_bookings" in res:
@@ -411,16 +456,21 @@ TOOLS = [
     Tool("extract_facts", "Trích xuất dữ kiện kèm đoạn nguồn (model; lỗi thì dùng rule)", TextArgs, ROLES, "READ",
          _extract, timeout_s=15, retryable=False),
     Tool("assess", "Mức độ, người nhận việc, checklist, dữ liệu thiếu (rule)", AssessArgs, ROLES, "READ", _assess),
-    Tool("lookup_documents", "Tra POL/SOP/TPL vận tải bản ACTIVE", NoArgs, ROLES, "READ", _documents),
+    Tool("summarize_evidence", "Tóm tắt chứng từ đính kèm (tool tom_tat_chung_tu của Section 3)", EvidenceArgs, ROLES,
+         "READ", _evidence, timeout_s=30, retryable=False),
+    Tool("lookup_documents", "Tra POL/SOP/TPL vận tải bản ACTIVE và đoạn SOP (tool của Section 2)", NoArgs, ROLES,
+         "READ", _documents, timeout_s=10),
     Tool("draft_messages", "Soạn diễn biến và thông báo nháp (model; lọc cam kết)", TextArgs, ROLES, "READ", _draft,
          timeout_s=15, retryable=False),
 ]
 
 
-def _policy(trip_code: str, description: str) -> ScriptedPolicy:
+def _policy(trip_code: str, description: str, evidence: dict | None = None) -> ScriptedPolicy:
     return ScriptedPolicy([
         lambda s: Step("get_trip", {"trip_code": trip_code}),
         lambda s: Step("get_vehicle_schedule", {"trip_code": trip_code}),
+        lambda s: Step("summarize_evidence", {"trip_code": trip_code, "description": description, **evidence})
+        if evidence else None,
         lambda s: Step("extract_facts", {"description": description}),
         lambda s: Step("assess", {"description": description}),
         lambda s: Step("lookup_documents", {}),
@@ -430,11 +480,13 @@ def _policy(trip_code: str, description: str) -> ScriptedPolicy:
 
 
 def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, trip_code: str, description: str, settings,
-            now: datetime) -> dict:
-    # Mỗi lần phân tích là một trace mới: mô tả mới không được trộn với dữ kiện của lần trước.
-    subject = f"{trip_code}#{now.strftime('%Y%m%dT%H%M%S%f')}"
+            now: datetime, evidence: dict | None = None) -> dict:
+    """`evidence`: chứng từ cần tóm tắt, dạng {"attachment_code"|"document_code", "external_data_approved"}."""
+    # Mỗi lần phân tích là một trace mới (kể cả hai lần cùng chuyến, cùng thời điểm): không trộn dữ kiện.
+    subject = f"{trip_code}#{uuid.uuid4().hex[:16]}"
     runner = AgentRunner(FEATURE, TOOLS, max_steps=settings.max_agent_steps, max_retries=settings.max_tool_retries)
-    trace = runner.run(conn, core=core, user=user, subject_ref=subject, policy=_policy(trip_code, description),
+    trace = runner.run(conn, core=core, user=user, subject_ref=subject,
+                       policy=_policy(trip_code, description, evidence),
                        now=now, settings=settings, gateway=gateway)
     if trace["status"] != "NEED_USER":
         raise Conflict("Không chuẩn bị xong hồ sơ sự cố. Bạn tiếp tục xử lý thủ công trên cổng nội bộ.",
@@ -451,6 +503,7 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, trip_code: str, de
         "assessment": assessment, "facts": facts, "report": report,
         "customer_message_draft": st["draft"]["customer_message"],
         "documents": st.get("documents", []), "missing_documents": st.get("missing_documents", []),
+        "sop": st.get("sop"), "evidence_summary": st.get("evidence"),
         "modes": modes, "trace_code": trace["code"],
         "links": {"trip": screen("trip", trip["code"])},
     }
@@ -479,6 +532,9 @@ def ctx_state_from(conn, trace_code: str) -> dict:
             st["assessment"] = res["assessment"]
         elif tool == "lookup_documents":
             st["documents"], st["missing_documents"] = res["documents"], res["missing_documents"]
+            st["sop"] = res.get("sop")
+        elif tool == "summarize_evidence":
+            st["evidence"] = res["evidence"]
         elif tool == "draft_messages":
             st["draft"], st["modes"]["draft"] = res["draft"], res["mode"]
     st["documents_full"] = st.get("documents", [])
