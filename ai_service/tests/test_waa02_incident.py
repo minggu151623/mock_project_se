@@ -152,3 +152,40 @@ def test_keyword_rules_handle_text_without_diacritics():
     assert incident.keyword_types("xe bi tai nan tren duong") == ["SAFETY"]
     assert "LOSS" in incident.keyword_types("phat hien mat hang 2 kien")
     assert incident.keyword_types("Nổ lốp xe ở km 20") == ["BREAKDOWN"]
+
+
+# ---------- Ghép tool của Section 2 và Section 3 ----------
+
+
+def test_sop_excerpts_come_from_section2_tool(ai, login, trips):
+    out = _output(_analyze(ai, login, trips["first"], "Xe bị kẹt xe ở Thủ Đức, dự kiến trễ."))
+    assert out["sop"]["mode"] == "OKA_TOOL" and out["sop"]["items"]
+    assert all(c["doc_code"].startswith(("SOP", "POL", "TPL")) for c in out["sop"]["items"])
+
+
+def test_attached_evidence_is_summarized_by_section3_tool(ai, login, trips):
+    att = trips["data"].evidence()
+    r = ai.post("/ai/waa/incidents/analyze", headers=login("dsp1"), json={
+        "trip_code": trips["first"], "description": "Hàng bị móp 2 thùng, có ảnh chụp kèm theo.",
+        "attachment_code": att})
+    out = _output(r)
+    ev = out["evidence_summary"]
+    assert ev["status"] == "OK" and ev["result_code"].startswith("AIR-")
+    trace = ai.get(f"/ai/traces/{out['trace_code']}", headers=login("dsp1")).json()
+    assert [s["tool"] for s in trace["steps"]][:3] == ["get_trip", "get_vehicle_schedule", "summarize_evidence"]
+
+
+def test_unreadable_evidence_does_not_stop_the_agent(ai, login, trips):
+    r = ai.post("/ai/waa/incidents/analyze", headers=login("dsp1"), json={
+        "trip_code": trips["first"], "description": "Hàng bị móp 2 thùng, có ảnh chụp kèm theo.",
+        "attachment_code": "ATT-999999"})
+    out = _output(r)
+    assert out["evidence_summary"]["status"] == "UNAVAILABLE"
+    assert out["assessment"]["incident_type"] == "DAMAGE"
+
+
+def test_two_analyses_at_the_same_moment_do_not_share_a_trace(ai, login, trips):
+    a = _output(_analyze(ai, login, trips["first"], "Xe bị kẹt xe ở Thủ Đức."))
+    b = _output(_analyze(ai, login, trips["first"], "Xe chết máy ở Long Thành."))
+    assert a["trace_code"] != b["trace_code"]
+    assert b["assessment"]["incident_type"] == "BREAKDOWN"

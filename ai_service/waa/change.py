@@ -182,6 +182,18 @@ def evaluate(order: dict, change: dict, schedule: dict | None, user: AIUser | No
             "options": list(dict.fromkeys(options)), "approvals": approvals, "rule_version": RULE_VERSION}
 
 
+def cancel_eligibility(order: dict) -> dict:
+    """Đơn còn hủy được bằng thao tác chuẩn không (BR-15). Dùng chung cho WAA-04 và các tính năng khác (OKA-04).
+
+    `order` là chi tiết đơn của `GET /api/sales/orders/{code}`. Hàm chạy đúng ma trận hủy của `evaluate`, nên mọi
+    nơi gọi hàm này đều kết luận giống WAA-04. Chỉ đọc dữ liệu đầu vào, không gọi core, không cần model.
+    """
+    ev = evaluate(order, {"change_type": "CANCEL"}, None)
+    return {"can_cancel": ev["decision"] == "ALLOWED", "decision": ev["decision"],
+            "decision_label": ev["decision_label"], "reasons": ev["blocked_reasons"],
+            "rules": [c["ref"] for c in ev["rules"]], "approver_role": "MGR", "rule_version": RULE_VERSION}
+
+
 def _reschedule(st, op, op_code, op_kind, change, schedule, user, block, need_exception, options, approvals,
                 cites) -> bool:
     new_start, new_end = parse_dt(change.get("new_start")), parse_dt(change.get("new_end"))
@@ -363,9 +375,10 @@ def _explain(ctx: ToolContext, _: BaseModel) -> dict:
         return {"mode": "RULE", "ai_error": exc.details.get("reason"), "explanation": fallback}
     text = llm.output.explanation
     allowed = set(re_numbers(facts))
+    # Model đã được gọi thì vẫn ghi version, kể cả khi bỏ câu trả lời để dùng mẫu dựng bằng code.
     if has_commitment(text) or not numbers_grounded(text, allowed):
-        return {"mode": "RULE", "ai_error": "UNGROUNDED_OUTPUT", "explanation": fallback}
-    return {"mode": "AI", "explanation": text}
+        return {"mode": "RULE", "ai_error": "UNGROUNDED_OUTPUT", "explanation": fallback, "versions": llm.versions}
+    return {"mode": "AI", "explanation": text, "versions": llm.versions}
 
 
 def re_numbers(text: str) -> list[str]:
@@ -388,12 +401,14 @@ def state_from(row) -> dict:
             st["order"] = res["order"]
         elif tool == "parse_change":
             st["parsed"], st["modes"]["parse"] = res["parsed"], res["mode"]
+            st["versions"] = res.get("versions") or st.get("versions")
         elif tool == "check_schedule":
             st["schedule"] = res["schedule"]
         elif tool == "evaluate":
             st["evaluation"] = res["evaluation"]
         elif tool == "explain":
             st["explanation"], st["modes"]["explain"] = res["explanation"], res["mode"]
+            st["versions"] = res.get("versions") or st.get("versions")
     return st
 
 
@@ -498,7 +513,8 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, inp: dict, setting
         return {"result": store.get_result(conn, existing["result_code"]), "reused": True, "trace": trace}
     result = store.record_result(
         conn, feature=FEATURE, subject_ref=inp["order_code"], subject_version=o.get("version"),
-        username=user.username, versions={"prompt": PROMPT_VERSION, "rules": RULE_VERSION},
+        username=user.username,
+        versions={**(st.get("versions") or {"prompt": PROMPT_VERSION}), "rules": RULE_VERSION},
         input_ref={"order_code": inp["order_code"], "trace_code": trace["code"], "input_hash": input_hash},
         output=output, now=now)
     try:

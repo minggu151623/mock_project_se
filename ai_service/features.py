@@ -54,7 +54,6 @@ DEMO_REQUEST_SUMMARY = register(FeatureSpec(
     roles=frozenset({"SAL", "MGR"}),
 ))
 
-
 # ---------- AI5: Trợ lý và Agent theo quy trình (Section 5) ----------
 # Cả ba Agent chỉ đọc core bằng token người dùng và chuẩn bị việc; không ghi vào core.
 
@@ -76,6 +75,21 @@ WAA02_INCIDENT_ASSIST = register(FeatureSpec(
 WAA04_CHANGE_ANALYSIS = register(FeatureSpec(
     name="waa04_change_analysis",
     title="Phân tích đề nghị thay đổi",
+    owner="AI5",
+    roles=frozenset({"SAL", "MGR"}),
+))
+
+WAA01_REQUEST_COMPLETION = register(FeatureSpec(
+    name="waa01_request_completion",
+    title="Agent hoàn thiện yêu cầu dịch vụ",
+    owner="AI5",
+    roles=frozenset({"SAL"}),
+    max_agent_steps=10,
+))
+
+WAA03_COMPLAINT_TRIAGE = register(FeatureSpec(
+    name="waa03_complaint_triage",
+    title="Tiếp nhận và phân luồng khiếu nại",
     owner="AI5",
     roles=frozenset({"SAL", "MGR"}),
 ))
@@ -120,6 +134,17 @@ AI2_DOC_COMPARE = register(FeatureSpec(
     owner="AI2",
     roles=ALL_ROLES,
     automation_level="A0",
+))
+
+# ---------- AI6: Phân tích và báo cáo điều hành (Section 6) ----------
+MAA01_QUERY = register(FeatureSpec(
+    name="maa01_query", title="Hỏi số liệu vận hành", owner="AI6",
+    roles=frozenset({"MGR", "SAL", "DSP", "WHS", "FIN"}),
+))
+
+MAA02_BULLETIN = register(FeatureSpec(
+    name="maa02_morning_bulletin", title="Bản tin vận hành đầu ngày", owner="AI6",
+    roles=frozenset({"MGR"}),
 ))
 
 # AI3 – Section 3: xử lý chứng từ thông minh. Chỉ đọc dữ liệu core.

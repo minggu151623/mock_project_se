@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Callable
 
@@ -14,12 +15,15 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import api_demo, api_documents, api_intake, api_knowledge, api_platform, api_waa, demo, intake
-from .waa import change as waa_change, incident as waa_incident, reconcile as waa_reconcile
+from . import api_analytics, api_demo, api_documents, api_intake, api_knowledge, api_platform, api_waa, demo, intake
+from .waa import change as waa_change, complaint as waa_complaint, incident as waa_incident, \
+    reconcile as waa_reconcile, request_completion as waa_request
 from .knowledge import compare as knowledge_compare
 from .knowledge import context_assistant as knowledge_context
 from .knowledge import qa as knowledge_qa
 from .knowledge import templates as knowledge_templates
+from .analytics.bulletin_worker import BulletinWorker
+from .analytics import query
 from .documents import processing as documents_processing
 from .config import Settings
 from .core_client import CoreClient
@@ -49,21 +53,31 @@ def create_app(settings: Settings | None = None, *, core: CoreClient | None = No
     provider = provider or build_provider(settings)
     if isinstance(provider, FakeProvider):
         provider.handlers.setdefault(demo.FEATURE, demo.fake_handler)
-        for mod in (waa_reconcile, waa_incident, waa_change):
+        for mod in (waa_reconcile, waa_incident, waa_change, waa_complaint, waa_request):
             provider.handlers.setdefault(mod.FEATURE, mod.fake_handler)
         provider.handlers.setdefault(intake.FEATURE, intake.fake_handler)
         provider.handlers.setdefault(knowledge_qa.FEATURE, knowledge_qa.fake_handler)
         provider.handlers.setdefault(knowledge_templates.FEATURE, knowledge_templates.fake_handler)
         provider.handlers.setdefault(knowledge_context.FEATURE, knowledge_context.fake_handler)
         provider.handlers.setdefault(knowledge_compare.FEATURE, knowledge_compare.fake_handler)
+        provider.handlers.setdefault(query.FEATURE, query.fake_handler)
         provider.handlers.setdefault(documents_processing.FEATURE, documents_processing.fake_handler)
 
-    app = FastAPI(title="Mock Project – Dịch vụ AI", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.bulletin_worker.start()
+        try:
+            yield
+        finally:
+            app.state.bulletin_worker.stop()
+
+    app = FastAPI(title="Mock Project – Dịch vụ AI", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.core = core or CoreClient.from_settings(settings)
     app.state.limiter = Limiter(settings)
     app.state.gateway = LLMGateway(provider, settings, app.state.limiter)
     app.state.clock = clock or system_now
+    app.state.bulletin_worker = BulletinWorker(settings, app.state.core, clock=app.state.clock)
 
     @app.middleware("http")
     async def request_id(request: Request, call_next):
@@ -93,5 +107,6 @@ def create_app(settings: Settings | None = None, *, core: CoreClient | None = No
     app.include_router(api_waa.router)
     app.include_router(api_intake.router)
     app.include_router(api_knowledge.router)
+    app.include_router(api_analytics.router)
     app.include_router(api_documents.router)
     return app

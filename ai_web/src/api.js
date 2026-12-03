@@ -50,6 +50,7 @@ export const ai = {
   reject: code => request(`/ai/pending-actions/${code}/reject`, { method: 'POST' }),
   trace: code => request(`/ai/traces/${code}`),
   adminFeatures: () => request('/ai/admin/features'),
+  usage: days => request(`/ai/admin/usage?days=${days}`),
   toggleFeature: (name, enabled, reason) =>
     request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
@@ -60,6 +61,8 @@ export const ai = {
   reconcileClose: (code, body) => request(`/ai/waa/reconcile/issues/${code}/close`, { method: 'POST', body }),
   reconcileRuns: () => request('/ai/waa/reconcile/runs'),
   incidentAnalyze: body => request('/ai/waa/incidents/analyze', { method: 'POST', body }),
+  requestComplete: body => request('/ai/waa/requests/complete', { method: 'POST', body }),
+  complaintAnalyze: body => request('/ai/waa/complaints/analyze', { method: 'POST', body }),
   changeAnalyze: body => request('/ai/waa/changes/analyze', { method: 'POST', body }),
   analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
   reviewIntakeAction: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),
@@ -76,6 +79,15 @@ export const ai = {
   knowledgeIndexActivate: body => request('/ai/knowledge/index/activate', { method: 'POST', body }),
   activateComponentVersion: (feature, kind, version, reason) =>
     request(`/ai/admin/features/${feature}/versions/${kind}/${version}/activate`, { method: 'POST', body: { reason } }),
+  // AI6 – Section 6
+  analyticsQuery: (question, start, end) => request('/ai/analytics/query', {
+    method: 'POST', body: { question, start: start || null, end: end || null },
+  }),
+  morningBulletin: date => request(`/ai/analytics/bulletin${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  generateMorningBulletin: () => request('/ai/analytics/bulletin/run', { method: 'POST' }),
+  updateBulletinItem: (date, code, body) =>
+    request(`/ai/analytics/bulletin/${encodeURIComponent(date)}/items/${encodeURIComponent(code)}`,
+      { method: 'PATCH', body }),
   // AI3 – Section 3: PDF/JPG/PNG xử lý trong dịch vụ AI, không ghi vào core.
   uploadDocument: file => upload('/ai/documents/upload', file),
   analyzeDocument: (body, idempotencyKey) => request('/ai/documents/analyze', {
