@@ -70,6 +70,12 @@ def test_new_request_runs_every_step_and_stops_for_sal(ai, login, core_data, ai_
     assert out["pending_action"] is None
 
 
+def test_fake_classifier_prefers_transport_action_over_warehouse_mention(ai, login, core_data):
+    out = _ok(_run(ai, login, "Cần xe 5 tấn chở 3 tấn hàng từ kho Bình Dương về Q7."))
+
+    assert out["result"]["output"]["service_type"] == "TRANSPORT"
+
+
 def test_complete_request_proposes_create_but_never_writes_core(ai, login, core_data, provider, ai_conn):
     provider.on(FEATURE, ready_handler)
     before = core_data.conn.execute("SELECT COUNT(*) FROM service_requests").fetchone()[0]
@@ -106,6 +112,19 @@ def test_similar_open_request_stops_before_analysis_then_continues(ai, login, co
     cont = _ok(_run(ai, login, "Cần thuê xe tải 2 tấn chở hàng nội thành.", ignore=True))
     assert cont["trace_code"] == out["trace_code"] and cont["stage"] == "SAL_REVIEW"
     assert _tools(cont["trace"]).count("find_similar_requests") == 1
+
+
+def test_agent_stops_for_content_similar_request_without_shared_contact(ai, login, make_request):
+    existing = make_request()
+    message = "Cần vận tải linh kiện máy, lấy hàng tại Cảng Cát Lái, giao đến Khu công nghiệp Tân Bình."
+
+    out = _ok(_run(ai, login, message))
+
+    assert out["stage"] == "DUPLICATE_REVIEW"
+    match = next(item for item in out["similar_requests"] if item["code"] == existing["code"])
+    assert match["match_method"] == "CONTENT_HEURISTIC"
+    assert {"pickup_address", "delivery_address"} <= set(match["matched_fields"])
+    assert "0908 777 666" not in str(out["similar_requests"])
 
 
 def test_existing_request_reads_record_excludes_itself_and_proposes_clarification(ai, login, core_data):

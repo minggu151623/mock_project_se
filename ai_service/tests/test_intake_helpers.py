@@ -157,6 +157,39 @@ def test_fake_classifier_asks_for_service_when_type_is_ambiguous():
     assert "service_type" in output["clarification_questions"]
 
 
+def test_ai1_intake_returns_content_duplicate_candidates_without_contact_data(ai, login, make_request):
+    existing = make_request()
+    message = "Cần vận tải linh kiện máy, lấy hàng tại Cảng Cát Lái, giao đến Khu công nghiệp Tân Bình."
+
+    response = ai.post(
+        "/ai/intake/analyze", headers=login("sal1"),
+        json={"message": message, "contact": {}},
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["similar_requests"]
+    match = next(item for item in data["matches"] if item["code"] == existing["code"])
+    assert match["match_method"] == "CONTENT_HEURISTIC"
+    assert match["reasons"] == ["CONTENT_SIMILARITY"]
+    assert {"pickup_address", "delivery_address"} <= set(match["matched_fields"])
+    assert "0908 777 666" not in str(data)
+
+
+def test_ai1_intake_does_not_suggest_unrelated_request_as_content_duplicate(ai, login, make_request):
+    existing = make_request()
+    message = "Cần vận tải hoa tươi, lấy tại Bến xe Cần Thơ và giao đến Đà Lạt."
+
+    response = ai.post(
+        "/ai/intake/analyze", headers=login("sal1"),
+        json={"message": message, "contact": {}},
+    )
+
+    assert response.status_code == 200, response.text
+    assert existing["code"] not in {
+        candidate["code"] for candidate in response.json()["similar_requests"]["matches"]
+    }
+
+
 def test_sal_review_creates_immutable_snapshot_and_updates_pending_proposal(ai, login, provider):
     message = "Tôi là Nguyễn An, chở hàng từ Hà Nội đến Hải Phòng, 100 kg, lấy 2026-12-02T08:00:00+07:00. Gọi 0908 777 666."
     provider.on(FEATURE, lambda call: {

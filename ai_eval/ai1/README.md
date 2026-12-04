@@ -23,4 +23,4 @@ Thông tin liên hệ nhập riêng không được gửi sang model. Contact ev
 
 ## Ghi chú phạm vi
 
-SRI-02 phát hiện yêu cầu trùng là mục “nếu còn thời gian”, chưa nằm trong luồng bắt buộc này. Các target API ghi core vẫn giới hạn trong allowlist nền tảng; không thêm API ghi mới.
+SRI-02 phát hiện yêu cầu trùng là mục “nếu còn thời gian”. AI1 và WAA-01 hiện dò yêu cầu đang mở theo liên hệ chính xác hoặc gợi ý nội dung tương đồng bằng các field dịch vụ; chỉ SAL quyết định, không tự gộp hay ghi Core. SRS yêu cầu tối đa 5 ứng viên và nghiệm thu precision@5 ≥ 0,85, recall ≥ 0,80. Code hiện trả tối đa 10 ứng viên; chưa có thao tác SAL lưu quyết định trùng/bổ sung/không trùng hoặc tập cặp nhãn được duyệt để đo các metric này. Việc dò chạy khi SAL khởi chạy phân tích/Agent, không tự kích hoạt lúc Core nhận yêu cầu. Không có webhook/endpoint ghi mới; thao tác Core tiếp tục theo allowlist hiện hành.

@@ -19,6 +19,12 @@ const FIELD_NAMES = {
   transport_required: 'Nhu cầu liên kết vận tải',
 };
 const RESULT_LABELS = { handoff_summary: 'Tóm tắt bàn giao', unclear_points: 'Điểm chưa rõ' };
+const DUPLICATE_REASONS = {
+  SAME_PHONE: 'trùng số điện thoại',
+  SAME_EMAIL: 'trùng email',
+  SAME_CUSTOMER: 'trùng mã khách hàng',
+  CONTENT_SIMILARITY: 'nội dung/field dịch vụ tương đồng',
+};
 
 function show(value) {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
@@ -180,6 +186,24 @@ export default function CustomerIntake() {
             <p className="muted">Hồ sơ {data.request.code} · trạng thái {data.request.status} · phiên bản {data.request.version}</p>
             <p role="note">Đang làm rõ hồ sơ hiện hữu. Nhãn và field SAL sửa chỉ được lưu trong snapshot AI; core hiện chỉ nhận phần clarification, chưa hỗ trợ cập nhật service_type/service_data.</p>
           </>}
+          {data.similar_requests && (
+            <section className="card" aria-live="polite">
+              <h3>Kiểm tra yêu cầu có thể trùng</h3>
+              <p className="muted">Đây là gợi ý để SAL tự đối chiếu, không phải kết luận trùng và không tự gộp hồ sơ.</p>
+              {data.similar_requests.matches.length ? (
+                <ul>{data.similar_requests.matches.map(candidate => (
+                  <li key={candidate.code}>
+                    <strong>{candidate.code}</strong> · {SERVICE_NAMES[candidate.service_type] || candidate.service_type} · {candidate.status}
+                    <br />Căn cứ: {candidate.reasons.map(reason => DUPLICATE_REASONS[reason] || reason).join(', ')}
+                    {candidate.matched_fields?.length > 0 && <span> · Trường nội dung khớp: {candidate.matched_fields.map(name => FIELD_NAMES[name] || name).join(', ')}</span>}
+                  </li>
+                ))}</ul>
+              ) : <p>Không tìm thấy ứng viên theo các quy tắc hiện tại.</p>}
+              <p className="muted">Đã kiểm tra {data.similar_requests.checked} yêu cầu đang mở.
+                {data.similar_requests.truncated && ' Có giới hạn quét; danh sách chưa bao phủ toàn bộ yêu cầu.'}
+              </p>
+            </section>
+          )}
           <section className="card">
             <h3>Chuẩn hóa nội dung</h3>
             <div className="diff">

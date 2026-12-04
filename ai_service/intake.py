@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import features, pending, store
+from . import duplicate_detection, features, pending, store
 from .auth import AIUser
 from .core_client import core_path
 from .db import next_code, write_tx
@@ -712,12 +712,19 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
     current = load_request(core, user, request_code)
     output, versions = call_model(conn, gateway=gateway, user=user, message=message, current=current, now=now)
     checked = validate_output(message, output, current, now)
+    similar_requests = duplicate_detection.find_similar_requests(
+        core, token=user.token, message=message, contact=contact,
+        contact_evidence=_extract_contact_evidence(message),
+        service_type=checked["service_type"] if checked["service_type"] != "UNKNOWN" else None,
+        exclude_code=request_code,
+    )
     review = prepare_review(output, checked, request_code)
     saved = save_review(conn, user=user, message=message, contact=contact, current=current,
                         request_code=request_code, review=review, versions=versions, settings=settings, now=now)
     return {
         "result": saved["result"], "pending_action": saved["pending_action"], "original_text": message,
         "request": request_info(current), "contact_evidence": _extract_contact_evidence(message),
+        "similar_requests": similar_requests,
     }
 
 
@@ -935,10 +942,15 @@ def fake_handler(call: ProviderCall) -> dict:
     text = message.casefold()
     if "thuê xe" in text or "thue xe" in text:
         service_type = "RENTAL"
+    elif (
+        any(term in text for term in (
+            "vận tải", "van tai", "giao hàng", "giao hang", "lấy hàng", "lay hang", "chở hàng", "cho hang",
+        ))
+        or re.search(r"\bchở\b", text)
+    ):
+        service_type = "TRANSPORT"
     elif "kho" in text or "lưu hàng" in text:
         service_type = "WAREHOUSE"
-    elif any(term in text for term in ("vận tải", "van tai", "giao hàng", "giao hang", "lấy hàng", "lay hang", "chở hàng", "cho hang")):
-        service_type = "TRANSPORT"
     else:
         service_type = "UNKNOWN"
 

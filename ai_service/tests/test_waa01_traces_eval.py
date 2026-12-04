@@ -17,7 +17,8 @@ from .test_waa01_request_completion import ready_handler
 from .waa_data import CoreData
 
 CASES = [json.loads(line) for line in
-         (Path(__file__).resolve().parents[2] / "ai_eval" / "ai5" / "waa01_traces.jsonl").read_text().splitlines()
+         (Path(__file__).resolve().parents[2] / "ai_eval" / "ai5" / "waa01_traces.jsonl")
+         .read_text(encoding="utf-8").splitlines()
          if line.strip()]
 ANALYSIS = ["extract_request", "check_required", "lookup_policy", "prepare_questions", "save_draft"]
 ACTION_KIND = {("POST", "/api/sales/requests"): "CREATE_REQUEST"}

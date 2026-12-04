@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -28,26 +27,19 @@ from .. import features, intake, pending, store
 from ..agent.runtime import AgentRunner, AgentState, ScriptedPolicy, Step, Stop, Tool, ToolContext
 from ..auth import AIUser
 from ..core_client import core_path
+from ..duplicate_detection import find_similar_requests
 from ..errors import Conflict
 from ..knowledge.tools import TraCuuQuyDinhIn, tra_cuu_quy_dinh
 from ..llm import LLMGateway
-from .common import core_paged, core_read, doc_cite, find_document, screen
+from .common import core_read, doc_cite, find_document, screen
 
 FEATURE = features.WAA01_REQUEST_COMPLETION.name
 ROLES = features.WAA01_REQUEST_COMPLETION.roles
-OPEN_STATUSES = ("NEW", "CLARIFYING", "QUOTING")
 POLICY_DOCS = ("SOP-SAL-001", "POL-SAL-001")
 # Trường của yêu cầu trên core giữ lại trong trace; bỏ thông tin liên hệ.
 REQUEST_KEYS = ("code", "service_type", "status", "version", "customer_code", "service_data", "created_at")
 TOOL_ORDER = ("get_request", "find_similar_requests", "extract_request", "check_required", "lookup_policy",
               "prepare_questions", "save_draft")
-
-
-def _digits(value) -> str:
-    d = re.sub(r"\D", "", str(value or ""))
-    if d.startswith("84"):
-        d = "0" + d[2:]
-    return d
 
 
 def _mask(value):
@@ -113,33 +105,14 @@ def _tools(message: str, contact: dict, request_code: str | None) -> list[Tool]:
         return {"request": {k: record.get(k) for k in REQUEST_KEYS}, "sources": [f"GET {path}"]}
 
     def find_similar(ctx: ToolContext, args: SimilarArgs) -> dict:
-        """Yêu cầu đang mở có cùng số điện thoại, email hoặc khách hàng (bản đơn giản của SRI-02)."""
+        """Tìm ứng viên trùng theo liên hệ hoặc nội dung để SAL xem xét."""
         current = current_of(ctx)
         evidence = intake._extract_contact_evidence(message)
-        phones = {_digits(contact.get("phone")), _digits(evidence.get("phone", {}).get("value"))}
-        phones = {p for p in phones if len(p) >= 9}
-        emails = {str(v or "").strip().casefold()
-                  for v in (contact.get("email"), evidence.get("email", {}).get("value"))} - {""}
-        customer = (current or {}).get("customer_code")
-        items, truncated = core_paged(ctx.core, "/api/sales/requests", ctx.user.token)
-        matches = []
-        for it in items:
-            if it["code"] == args.exclude_code or it["status"] not in OPEN_STATUSES:
-                continue
-            c = it.get("initial_contact") or {}
-            reasons = []
-            if phones and _digits(c.get("phone")) in phones:
-                reasons.append("SAME_PHONE")
-            if emails and str(c.get("email") or "").strip().casefold() in emails:
-                reasons.append("SAME_EMAIL")
-            if customer and it.get("customer_code") == customer:
-                reasons.append("SAME_CUSTOMER")
-            if reasons:
-                matches.append({"code": it["code"], "status": it["status"], "service_type": it["service_type"],
-                                "created_at": it["created_at"], "reasons": reasons})
-        return {"matches": matches[:10], "checked": len(items), "truncated": truncated,
-                "rule": "Yêu cầu NEW/CLARIFYING/QUOTING cùng số điện thoại, email hoặc mã khách hàng",
-                "sources": ["GET /api/sales/requests"]}
+        lookup_contact = {**contact, "customer_code": (current or {}).get("customer_code")}
+        return find_similar_requests(
+            ctx.core, token=ctx.user.token, message=message, contact=lookup_contact,
+            contact_evidence=evidence, exclude_code=args.exclude_code,
+        )
 
     def extract(ctx: ToolContext, args: ContentArgs) -> dict:
         current = current_of(ctx)
@@ -202,7 +175,8 @@ def _tools(message: str, contact: dict, request_code: str | None) -> list[Tool]:
 
     return [
         Tool("get_request", "Lấy yêu cầu hiện có trên core", RequestArgs, ROLES, "READ", get_request),
-        Tool("find_similar_requests", "Tìm yêu cầu đang mở cùng số điện thoại, email hoặc khách hàng", SimilarArgs,
+        Tool("find_similar_requests",
+             "Tìm yêu cầu đang mở trùng liên hệ hoặc tương đồng nội dung để SAL xem xét", SimilarArgs,
              ROLES, "READ", find_similar, timeout_s=10),
         Tool("extract_request", "Chuẩn hóa, phân loại, trích xuất (model AI1) và kiểm nguồn trích dẫn", ContentArgs,
              ROLES, "READ", extract, timeout_s=20, retryable=False),
