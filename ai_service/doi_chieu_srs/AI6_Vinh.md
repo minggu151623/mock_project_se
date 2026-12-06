@@ -31,6 +31,10 @@ Rà ngày 03/12/2026, trên `main` tại commit `3f575f5`. Cách rà và phần 
 | Latency | Hiện số lớn nhất (`MAX(latency_ms)`) | Thêm p95, vì AI-NFR-03 đặt ngưỡng theo p95 |
 | Tách metric nghiệp vụ với metric model | Ngưỡng cảnh báo đang đặt cứng trong JSX | Nên đưa ngưỡng về backend hoặc cấu hình |
 
+**Cập nhật MAA-05 (local, 03/12/2026):** endpoint `/ai/analytics/quality` cho ADM/MGR trả hai bảng riêng: lượt gọi model theo tính năng/model/prompt và phản hồi nghiệp vụ theo tính năng/prompt. Feedback được đếm từ từng sự kiện một lần, không nhân theo số model. Lượt gọi mới ghi `prompt_version` tại thời điểm gọi; bản cũ để NULL và hiện “Chưa ghi nhận”, không suy diễn từ phiên bản ACTIVE hiện tại. `init_db` thêm cột nullable cho AI DB cũ; cần Minh review thay đổi dùng chung ở `store.py`, `db.py`, `schema.sql`, `llm.py`. p95 dùng nearest-rank: phần tử thứ `ceil(0,95 × n)` sau khi sắp tăng dần. Ngưỡng nằm trong `Settings`/biến môi trường. Cảnh báo component PROMPT/MODEL/INDEX đang ACTIVE thiếu `eval_report` được trả riêng. Chưa kiểm chứng thủ công trên trình duyệt hoặc đối chiếu ngưỡng với Process Owner.
+
+**Kiểm chứng sau MAA-05:** bộ AI 298/298, Core 190/190, `ai_web` build qua, `git diff --check` sạch. Test MAA-05 bao gồm dữ liệu rỗng, ADM/MGR được đọc, SAL bị chặn, p95, ngưỡng cảnh báo, feedback không cộng theo model và nâng cấp AI DB cũ. Chưa kiểm tra giao diện thủ công trên trình duyệt.
+
 ### MAA-01 Hỏi dữ liệu (`ai_service/analytics/query.py`)
 
 | SRS yêu cầu | Hiện trạng | Gợi ý |
@@ -40,6 +44,16 @@ Rà ngày 03/12/2026, trên `main` tại commit `3f575f5`. Cách rà và phần 
 | Các câu ví dụ trong SRS ("đơn có nguy cơ trễ hôm nay", "nợ quá hạn trên 7 ngày", "xe có lịch liền nhau quá sát") | Chưa hỏi được, vì nhóm đã giới hạn ở các chỉ số dashboard | Nếu giữ giới hạn này, ghi vào `ai_service/GAPS.md`. "Nguy cơ trễ" cần Section 4 nên bỏ là hợp lý |
 
 Các chỗ đã sửa ở màn MAA-01 được ghi trong `ai_service/GHI_CHU_SUA_MAA01_AI3.md`.
+
+**Cập nhật triển khai MAA-01 (03/12/2026, local AI6):** đã thêm định nghĩa/phạm vi thời gian cho 20 chỉ số, danh mục theo quyền, lựa chọn làm rõ khi model trả nhiều ứng viên, và đánh dấu lỗi ngày trên giao diện. Giữ nguyên phạm vi dashboard; các câu ví dụ ngoài phạm vi được ghi tại `GAPS.md` #14. Định nghĩa chuyến quá hạn ghi rõ không tính UNASSIGNED. Chi tiết kiểm chứng tại `ai_eval/analytics/README.md`: 495 test qua; baseline fake 41/60, chưa đủ để kết luận đạt nghiệm thu model thật. Các mục MAA-02/MAA-05 bên trên chưa được sửa trong đợt này.
+
+**Kết quả chấm Gemini thật sau sửa:** báo cáo `ai_eval/analytics/reports/maa01_20261203_183900.json` đạt 60/60 đúng chỉ số, bộ lọc và giá trị so với Core; không có failure. Tập nhãn vẫn cần Process Owner duyệt theo AI-NFR-09, và độ trễ p95 chưa được đo trong báo cáo này.
+
+**MAA-02 đang triển khai (local, 03/12/2026):** đã tách quét theo nguồn và thêm `quality.sources`, `missing_sources`, rule/căn cứ trong `details`, bộ lọc MGR cho loại nguồn và ưu tiên, lịch xe, chuyến/thuê bắt đầu trong ngày, chuyến `UNASSIGNED` quá hạn, lô còn tồn đến hạn xuất, đơn còn phải thu đến hạn hôm nay/đã quá hạn. Owner mặc định dùng vai trò DSP/SAL/WHS/FIN. Các rule mới dùng mã mục có tiền tố để giữ riêng nhiều cảnh báo trên cùng hồ sơ mà không sửa schema chung. Các khoảng trống còn lại được ghi ở `GAPS.md`. Test 10 ngày là dữ liệu mô phỏng; chưa có pilot vận hành thực tế.
+
+**Quyết định nghiệp vụ tiếp theo (03/12/2026):** gộp các sự cố `OPEN` thành một mục Critical/chuyến; chuyến `DELIVERED` thiếu bằng chứng giao hàng là Critical; lô có chứng từ `DRAFT` là High; chuyến chưa phân công còn ≤24 giờ đến hạn và thuê chưa giữ xe còn ≤24 giờ đến giờ bắt đầu là High. Giữ các mức ưu tiên hiện có. Đã triển khai bằng mục có mã `INC:`, `EVD:`, `DOC:`, `RISK:` nên cùng một hồ sơ có thể hiển thị nhiều rule mà không đổi schema. Các trường hợp hồ sơ thiếu/rủi ro khác chưa được định nghĩa.
+
+**Kiểm chứng local:** test MAA-02 11/11 qua, gồm mô phỏng 10 ngày có nhãn 4 loại Critical/ngày, lỗi từng nguồn, quyền MGR/SAL và cập nhật mục có mã tiền tố. Bộ Core 190/190 qua; bộ AI trước khi thêm test API cuối cùng 295/295 qua (chạy với `PYTHONUTF8=1` trên Windows). `ai_web` build qua. Đây là kiểm chứng trên dữ liệu mock, không phải pilot vận hành thực tế; chưa kiểm tra thủ công giao diện trong trình duyệt.
 
 ### Định nghĩa "chuyến quá hạn" (phát hiện khi làm WAA-05, `GAPS.md` #13)
 

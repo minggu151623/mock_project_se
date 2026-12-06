@@ -1,24 +1,39 @@
 """API AI6 / MAA-01 and MAA-02."""
 
-from datetime import date
-from typing import Annotated
+from datetime import date, timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field, StringConstraints
 
-from .analytics import bulletin, query
-from .api_common import Body, CodeText, get_conn, now_of, role_dependency, user_dep
+from .analytics import bulletin, query, quality
+from .analytics.metrics import describe
+from .api_common import Body, get_conn, now_of, role_dependency, user_dep
 from .auth import AIUser
 from .errors import ValidationFailed
 
 router = APIRouter(prefix="/ai/analytics", tags=["AI6"])
 bulletin_reader = role_dependency("MGR")
+quality_reader = role_dependency("ADM", "MGR")
+
+
+@router.get("/quality")
+def quality_report(request: Request, days: int = Query(7, ge=1, le=90),
+                   _: AIUser = Depends(quality_reader), conn=Depends(get_conn)):
+    return quality.report(conn, since=now_of(request) - timedelta(days=days),
+                          settings=request.app.state.settings)
 
 
 class QueryIn(Body):
     question: str = Field(min_length=5, max_length=500)
     start: date | None = None
     end: date | None = None
+
+
+@router.get("/query/metrics")
+def query_metrics(request: Request, user: AIUser = Depends(user_dep)):
+    dashboard = request.app.state.core.get("/api/fe2/dashboard", user.token)
+    return {"metrics": [describe(metric) for metric in dashboard["metrics"]]}
 
 
 @router.post("/query")
@@ -33,6 +48,15 @@ def ask(body: QueryIn, request: Request, user: AIUser = Depends(user_dep), conn=
 class BulletinItemStateIn(Body):
     viewed: bool | None = None
     assigned_to: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+
+
+class BulletinRunIn(Body):
+    source_types: list[Literal["TRIP", "RENTAL", "ORDER", "WAREHOUSE", "SCHEDULE", "RECEIVABLE",
+                               "INCIDENT", "EVIDENCE", "WAREHOUSE_DOC", "RISK_TRIP", "RISK_RENTAL"]] | None = None
+    min_priority: Literal["HIGH", "CRITICAL"] = "HIGH"
+
+
+BulletinItemCode = Annotated[str, StringConstraints(pattern=r"^(?:[A-Z]{2,4}-\d{6}|(?:INC|EVD|DOC|RISK):[A-Z]{2,4}-\d{6})$", max_length=24)]
 
 
 def _bulletin_scheduler_status(request: Request, conn) -> dict:
@@ -65,17 +89,20 @@ def get_bulletin(request: Request, on_date: date | None = Query(None, alias="dat
 
 
 @router.post("/bulletin/run")
-def run_bulletin(request: Request, user: AIUser = Depends(bulletin_reader), conn=Depends(get_conn)):
+def run_bulletin(request: Request, body: BulletinRunIn | None = None,
+                 user: AIUser = Depends(bulletin_reader), conn=Depends(get_conn)):
     now = now_of(request)
     st = request.app.state
     st.limiter.guard(conn, user, bulletin.FEATURE, now)
-    result = bulletin.generate_for_date(conn, core=st.core, user=user, now=now)
+    filters = body or BulletinRunIn()
+    result = bulletin.generate_for_date(conn, core=st.core, user=user, now=now,
+                                        source_types=filters.source_types, min_priority=filters.min_priority)
     return {"bulletin": bulletin.get(conn, date.fromisoformat(result["date"]), user.username),
             "scheduler": _bulletin_scheduler_status(request, conn)}
 
 
 @router.patch("/bulletin/{on_date}/items/{item_code}")
-def update_bulletin_item(on_date: date, item_code: CodeText, body: BulletinItemStateIn, request: Request,
+def update_bulletin_item(on_date: date, item_code: BulletinItemCode, body: BulletinItemStateIn, request: Request,
                          user: AIUser = Depends(bulletin_reader), conn=Depends(get_conn)):
     now = now_of(request)
     request.app.state.limiter.guard(conn, user, bulletin.FEATURE, now)

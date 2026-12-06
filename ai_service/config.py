@@ -31,7 +31,7 @@ class Settings:
     # "gemini" gọi Google Gemini, cần API key.
     llm_provider: str = "fake"
     llm_model: str = "gemini-3.5-flash-lite"
-    llm_timeout_s: float = 8.0  # tác vụ tương tác: p95 ≤ 8 giây (AI-NFR-03)
+    llm_timeout_s: float = 15.0  # Gemini yêu cầu deadline >= 10 giây; p95 <= 8 giây đo riêng.
     llm_max_output_tokens: int = 4000
     # Giá ước tính, micro-USD trên 1 triệu token, theo bảng giá gemini-3.5-flash-lite
     # ($0,30 input, $2,50 output). Chỉ để theo dõi chi phí (AI-NFR-06). Đổi model thì đổi giá.
@@ -51,6 +51,11 @@ class Settings:
     svc_username: str | None = field(default=None, repr=False)
     svc_password: str | None = field(default=None, repr=False)
     maa02_run_at: str = "07:00"
+    maa05_min_calls: int = 20
+    maa05_error_rate: float = 0.05
+    maa05_p95_ms: int = 8000
+    maa05_min_feedback: int = 10
+    maa05_reject_rate: float = 0.20
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -77,4 +82,9 @@ class Settings:
             svc_username=os.environ.get("AI_SVC_USERNAME"),
             svc_password=os.environ.get("AI_SVC_PASSWORD"),
             maa02_run_at=os.environ.get("AI_MAA02_RUN_AT", cls.maa02_run_at),
+            maa05_min_calls=_int("AI_MAA05_MIN_CALLS", cls.maa05_min_calls),
+            maa05_error_rate=_float("AI_MAA05_ERROR_RATE", cls.maa05_error_rate),
+            maa05_p95_ms=_int("AI_MAA05_P95_MS", cls.maa05_p95_ms),
+            maa05_min_feedback=_int("AI_MAA05_MIN_FEEDBACK", cls.maa05_min_feedback),
+            maa05_reject_rate=_float("AI_MAA05_REJECT_RATE", cls.maa05_reject_rate),
         )

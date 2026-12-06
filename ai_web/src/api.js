@@ -51,6 +51,7 @@ export const ai = {
   trace: code => request(`/ai/traces/${code}`),
   adminFeatures: () => request('/ai/admin/features'),
   usage: days => request(`/ai/admin/usage?days=${days}`),
+  quality: days => request(`/ai/analytics/quality?days=${days}`),
   toggleFeature: (name, enabled, reason) =>
     request(`/ai/admin/features/${name}`, { method: 'PUT', body: { enabled, reason } }),
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
@@ -84,7 +85,7 @@ export const ai = {
     method: 'POST', body: { question, start: start || null, end: end || null },
   }),
   morningBulletin: date => request(`/ai/analytics/bulletin${date ? `?date=${encodeURIComponent(date)}` : ''}`),
-  generateMorningBulletin: () => request('/ai/analytics/bulletin/run', { method: 'POST' }),
+  generateMorningBulletin: filters => request('/ai/analytics/bulletin/run', { method: 'POST', body: filters }),
   updateBulletinItem: (date, code, body) =>
     request(`/ai/analytics/bulletin/${encodeURIComponent(date)}/items/${encodeURIComponent(code)}`,
       { method: 'PATCH', body }),

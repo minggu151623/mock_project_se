@@ -313,7 +313,7 @@ class LLMGateway:
                 model=res.model if res else self.settings.llm_model, input_tokens=in_tok, output_tokens=out_tok,
                 cost_micro_usd=(in_tok * self.settings.llm_price_in_per_mtok
                                 + out_tok * self.settings.llm_price_out_per_mtok) // 1_000_000,
-                latency_ms=latency_ms, outcome=outcome, now=now,
+                latency_ms=latency_ms, outcome=outcome, now=now, prompt_version=prompt_version,
             )
         versions = {"provider": self.provider.name, "model": res.model, "prompt": prompt_version}
         for kind, v in store.active_versions(conn, feature).items():

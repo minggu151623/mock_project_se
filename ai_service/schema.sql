@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     username TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
+    prompt_version TEXT,
     input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
     output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
     cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0),

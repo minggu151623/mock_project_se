@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from ai_service import store
+from ai_service.analytics.quality import percentile95
 
 
 def test_usage_rights_and_days(ai, login):
@@ -42,3 +43,56 @@ def test_feedback_is_once_per_feature_and_can_exist_without_usage(ai, login, ai_
     clock.advance(days=2)
     expired = ai.get("/ai/admin/usage?days=1", headers=login("adm1")).json()
     assert expired["items"] == [] and expired["feedback_items"] == []
+
+
+def test_quality_report_versions_p95_feedback_and_missing_eval(ai, login, ai_conn, clock):
+    from ai_service.analytics.query import FEATURE
+
+    now = clock()
+    for index in range(20):
+        store.record_usage(ai_conn, feature=FEATURE, username="mgr1", provider="fake", model="m",
+                           prompt_version="prompt-v2", input_tokens=10, output_tokens=2,
+                           cost_micro_usd=5, latency_ms=9000 if index >= 18 else 100,
+                           outcome="ERROR" if index >= 18 else "OK", now=now)
+    store.record_usage(ai_conn, feature=FEATURE, username="mgr1", provider="fake", model="m",
+                       input_tokens=1, output_tokens=1, cost_micro_usd=1,
+                       latency_ms=200, outcome="OK", now=now)
+    for index in range(10):
+        result = store.record_result(ai_conn, feature=FEATURE, subject_ref=str(index),
+                                     subject_version=None, username="mgr1",
+                                     versions={"prompt": "prompt-v2"}, input_ref={}, output={}, now=now)
+        store.add_feedback(ai_conn, result["code"], decision="REJECT" if index >= 8 else "ACCEPT",
+                           result_version=1, corrected=None, comment=None, username="mgr1", now=now)
+    store.register_version(ai_conn, feature=FEATURE, kind="PROMPT", version="prompt-v2",
+                           payload={}, actor="adm1", now=now, activate=True, eval_report=None)
+    report = ai.get("/ai/analytics/quality?days=1", headers=login("mgr1"))
+    assert report.status_code == 200, report.text
+    data = report.json()
+    current = next(row for row in data["model_rows"] if row["prompt_version"] == "prompt-v2")
+    old = next(row for row in data["model_rows"] if row["prompt_version"] is None)
+    assert current["calls"] == 20 and current["p95_latency_ms"] == 9000
+    assert current["alerts"] == ["MODEL_ERROR_RATE", "MODEL_P95_LATENCY"]
+    assert old["calls"] == 1
+    assert data["business_rows"] == [{"feature": FEATURE, "prompt_version": "prompt-v2",
+        "accepted": 8, "edited": 0, "rejected": 2, "feedback_count": 10,
+        "alerts": ["BUSINESS_REJECT_RATE"]}]
+    assert data["missing_eval"] == [{"feature": FEATURE, "kind": "PROMPT", "version": "prompt-v2"}]
+    assert ai.get("/ai/analytics/quality", headers=login("adm1")).status_code == 200
+    assert ai.get("/ai/analytics/quality", headers=login("sal1")).status_code == 403
+    assert percentile95([1] * 19 + [100]) == 1
+
+
+def test_existing_ai_database_adds_nullable_prompt_version():
+    from ai_service.db import SCHEMA, connect, init_db
+
+    conn = connect(":memory:")
+    old_schema = SCHEMA.read_text(encoding="utf-8").replace("    prompt_version TEXT,\n", "", 1)
+    conn.executescript(old_schema)
+    conn.execute("INSERT INTO llm_usage(feature,username,provider,model,input_tokens,output_tokens,"
+                 "cost_micro_usd,latency_ms,outcome,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                 ("old", "mgr1", "fake", "m", 0, 0, 0, 100, "OK", "2026-12-01T00:00:00Z"))
+    init_db(conn)
+    init_db(conn)
+    row = conn.execute("SELECT prompt_version FROM llm_usage").fetchone()
+    assert row["prompt_version"] is None
+    conn.close()

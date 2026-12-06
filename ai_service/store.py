@@ -201,13 +201,14 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
 
 
 def record_usage(conn, *, feature: str, username: str, provider: str, model: str, input_tokens: int,
-                 output_tokens: int, cost_micro_usd: int, latency_ms: int, outcome: str, now: datetime) -> None:
+                 output_tokens: int, cost_micro_usd: int, latency_ms: int, outcome: str, now: datetime,
+                 prompt_version: str | None = None) -> None:
     with write_tx(conn):
         conn.execute(
-            "INSERT INTO llm_usage(feature, username, provider, model, input_tokens, output_tokens, cost_micro_usd, "
-            "latency_ms, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (feature, username, provider, model, input_tokens, output_tokens, cost_micro_usd, latency_ms,
-             outcome, to_db(now)),
+            "INSERT INTO llm_usage(feature, username, provider, model, prompt_version, input_tokens, output_tokens, cost_micro_usd, "
+            "latency_ms, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (feature, username, provider, model, prompt_version, input_tokens, output_tokens, cost_micro_usd,
+             latency_ms, outcome, to_db(now)),
         )
 
 

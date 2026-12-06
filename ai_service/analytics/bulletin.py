@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from .. import features
 from ..db import write_tx
-from ..errors import AIUnavailable, NotFound
+from ..errors import AIError, AIUnavailable, CoreUnavailable, NotFound, ValidationFailed
 from ..store import dumps, loads
 from ..timeutil import to_db
 
 FEATURE = features.MAA02_BULLETIN.name
 JOB_KIND = "maa02_morning_bulletin"
 PAGE_SIZE = 200
+SOURCES = ("TRIP", "RENTAL", "ORDER", "WAREHOUSE", "SCHEDULE", "RECEIVABLE",
+           "INCIDENT", "EVIDENCE", "WAREHOUSE_DOC", "RISK_TRIP", "RISK_RENTAL")
+PRIORITIES = {"HIGH": 1, "CRITICAL": 2}
 _ACTIVE_TRIP_STATUSES = frozenset({"ASSIGNED", "PICKED_UP", "IN_TRANSIT"})
 
 
@@ -63,7 +67,8 @@ def _parse_time(value: str | None, *, source: str) -> datetime | None:
 
 
 def _item(source_type: str, code: str, priority: str, owner_key: str, owner_label: str, title: str,
-          status: str, summary: str, due_at: str | None = None, details: dict | None = None) -> dict:
+          status: str, summary: str, due_at: str | None = None, details: dict | None = None,
+          rule_code: str = "", rule_basis: str = "") -> dict:
     return {
         "item_code": code,
         "source_type": source_type,
@@ -74,145 +79,253 @@ def _item(source_type: str, code: str, priority: str, owner_key: str, owner_labe
         "status": status,
         "summary": summary,
         "due_at": due_at,
-        "details": details or {},
+        "details": {**(details or {}), "rule_code": rule_code, "rule_basis": rule_basis},
     }
 
 
-def collect(core, user, *, now: datetime) -> dict:
-    """Fetch complete source lists and verify dashboard-backed counts before publishing."""
+def collect(core, user, *, now: datetime, source_types=None, min_priority="HIGH") -> dict:
+    """Independent source scans; a failed scan never hides healthy source results."""
+    selected = set(SOURCES if source_types is None else source_types)
+    if not selected or selected - set(SOURCES) or min_priority not in PRIORITIES:
+        raise ValidationFailed("Bộ lọc bản tin không hợp lệ.")
     token = user.token
-    dashboard_data = core.get("/api/fe2/dashboard", token)
-    if not isinstance(dashboard_data, dict) or not isinstance(dashboard_data.get("metrics"), list):
-        raise AIUnavailable("INVALID_DASHBOARD")
-    dashboard_metrics = {
-        row.get("metric"): row.get("value")
-        for row in dashboard_data["metrics"] if isinstance(row, dict)
-    }
-    dashboard = {}
-    for metric in ("trips_overdue", "rentals_overdue", "orders_confirmed"):
-        value = dashboard_metrics.get(metric)
-        if type(value) is not int or value < 0:
-            raise AIUnavailable("INVALID_DASHBOARD_METRIC", details={"metric": metric})
-        dashboard[metric] = value
-    data_as_of = dashboard_data.get("updated_at")
-    cutoff = _parse_time(data_as_of, source="dashboard.updated_at")
-    if cutoff is None:
-        raise AIUnavailable("INVALID_DASHBOARD_TIMESTAMP")
+    items, counts, dashboard, states = [], {}, {}, {}
+    data_as_of = to_db(now)
 
-    overdue_trips = _read_pages(core, "/api/trips", token, {"overdue_only": True})
-    critical_trips = []
-    for trip in overdue_trips:
-        due_at = trip.get("committed_end")
-        if (trip.get("status") in _ACTIVE_TRIP_STATUSES
-                and due_at is not None
-                and _parse_time(due_at, source="trip.committed_end") < cutoff):
-            critical_trips.append(trip)
-    if len(critical_trips) != dashboard["trips_overdue"]:
-        raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={
-            "metric": "trips_overdue", "dashboard": dashboard["trips_overdue"],
-            "api_items": len(critical_trips),
-        })
+    def scan(name, fn):
+        try:
+            found, count = fn()
+            states[name] = {"status": "OK", "updated_at": to_db(now)}
+            counts[name.lower()] = count
+            items.extend(found)
+        except (AIError, KeyError, TypeError, ValueError) as exc:
+            states[name] = {"status": "ERROR", "error": getattr(exc, "code", type(exc).__name__),
+                            "updated_at": None}
 
-    overdue_rentals = _read_pages(core, "/api/rentals", token, {"overdue_only": True})
-    critical_rentals = []
-    for rental in overdue_rentals:
-        booking = rental.get("booking") or {}
-        due_at = booking.get("planned_end")
-        if (rental.get("status") == "HANDED_OVER"
-                and booking.get("status") == "IN_USE"
-                and due_at is not None
-                and _parse_time(due_at, source="rental.booking.planned_end") < cutoff):
-            critical_rentals.append(rental)
-    if len(critical_rentals) != dashboard["rentals_overdue"]:
-        raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={
-            "metric": "rentals_overdue", "dashboard": dashboard["rentals_overdue"],
-            "api_items": len(critical_rentals),
-        })
+    def dashboard_scan():
+        nonlocal data_as_of
+        result = core.get("/api/fe2/dashboard", token)
+        values = {row["metric"]: row["value"] for row in result["metrics"]}
+        data_as_of = result["updated_at"]
+        _parse_time(data_as_of, source="dashboard.updated_at")
+        for metric in ("trips_overdue", "rentals_overdue", "orders_confirmed"):
+            if type(values.get(metric)) is not int:
+                raise AIUnavailable("INVALID_DASHBOARD_METRIC", details={"metric": metric})
+            dashboard[metric] = values[metric]
+        return [], 0
 
-    confirmed_orders = _read_pages(
-        core, "/api/sales/orders", token, {"status": "CONFIRMED"},
-    )
-    if len(confirmed_orders) != dashboard["orders_confirmed"]:
-        raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={
-            "metric": "orders_confirmed", "dashboard": dashboard["orders_confirmed"],
-            "api_items": len(confirmed_orders),
-        })
+    scan("DASHBOARD", dashboard_scan)
+    day_start = datetime.combine(local_date(now), datetime.min.time(), ZoneInfo("Asia/Ho_Chi_Minh")).astimezone(timezone.utc)
+    day_end = day_start + timedelta(days=1)
 
-    waiting_lots = _read_pages(
-        core, "/api/warehouse/lots", token, {"status": "WAITING_RECEIPT"},
-    )
+    def in_day(value):
+        parsed = _parse_time(value, source="source.time")
+        return parsed is not None and day_start <= parsed < day_end
 
-    items = []
-    for trip in critical_trips:
-        booking = trip.get("booking") or {}
-        driver = booking.get("driver") or {}
-        driver_id = driver.get("id")
-        owner_key = f"driver:{driver_id}" if driver_id is not None else "unassigned"
-        owner_label = driver.get("full_name") or (
-            f"Tài xế {driver.get('code')}" if driver.get("code") else "Chưa phân công"
-        )
-        items.append(_item(
-            "TRIP", trip["code"], "CRITICAL", owner_key, owner_label,
-            f"Chuyến {trip['code']} quá hạn", trip["status"],
-            f"Đơn {trip.get('order_code') or '—'} chưa hoàn tất đúng hạn.",
-            due_at=trip.get("committed_end"),
-            details={"order_code": trip.get("order_code")},
-        ))
+    def trip_scan():
+        rows = _read_pages(core, "/api/trips", token)
+        found = []
+        for row in rows:
+            status, code = row.get("status"), row["code"]
+            due = row.get("committed_end") or (row.get("booking") or {}).get("planned_end")
+            past_due = bool(due and _parse_time(due, source="trip.committed_end") < now)
+            committed = row.get("committed_end")
+            overdue = status in _ACTIVE_TRIP_STATUSES and bool(
+                committed and _parse_time(committed, source="trip.committed_end") < now)
+            unassigned = past_due and status == "UNASSIGNED"
+            soon = status in {"UNASSIGNED", "ASSIGNED"} and in_day(row.get("requested_start"))
+            if not (overdue or unassigned or soon):
+                continue
+            rule = "TRIP_OVERDUE" if overdue else "TRIP_UNASSIGNED_OVERDUE" if unassigned else "TRIP_START_TODAY"
+            priority = "CRITICAL" if overdue or unassigned else "HIGH"
+            driver = (row.get("booking") or {}).get("driver") or {}
+            owner = driver.get("full_name") or "DSP"
+            found.append(_item("TRIP", code, priority, f"driver:{driver['id']}" if driver.get("id") else "role:DSP",
+                               owner, f"Chuyến {code}: {rule}", status, f"Đơn {row.get('order_code') or '—'}.",
+                               due_at=due, details={"order_code": row.get("order_code")}, rule_code=rule,
+                               rule_basis="Cờ overdue của /api/trips; trạng thái chuyến" if overdue or unassigned
+                               else "requested_start thuộc ngày bản tin"))
+        if "trips_overdue" in dashboard and sum(i["details"]["rule_code"] == "TRIP_OVERDUE" for i in found) != dashboard["trips_overdue"]:
+            raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={"metric": "trips_overdue"})
+        return found, len(rows)
 
-    for rental in critical_rentals:
-        booking = rental.get("booking") or {}
-        vehicle = booking.get("vehicle") or {}
-        items.append(_item(
-            "RENTAL", rental["code"], "CRITICAL", "unassigned", "Chưa phân công",
-            f"Hồ sơ thuê {rental['code']} quá hạn", rental["status"],
-            f"Xe {vehicle.get('plate_number') or 'chưa rõ'} chưa được trả đúng hạn.",
-            due_at=booking.get("planned_end"),
-            details={"order_code": rental.get("order_code"), "vehicle": vehicle.get("plate_number")},
-        ))
+    def rental_scan():
+        rows = _read_pages(core, "/api/rentals", token)
+        found = []
+        for row in rows:
+            booking = row.get("booking") or {}
+            due = booking.get("planned_end")
+            overdue = (row.get("status") == "HANDED_OVER" and booking.get("status") == "IN_USE"
+                       and bool(due and _parse_time(due, source="rental.booking.planned_end") < now))
+            soon = row.get("status") in {"UNASSIGNED", "RESERVED"} and in_day(row.get("requested_start"))
+            if overdue or soon:
+                rule = "RENTAL_OVERDUE" if overdue else "RENTAL_START_TODAY"
+                found.append(_item("RENTAL", row["code"], "CRITICAL" if overdue else "HIGH", "role:DSP", "DSP",
+                                   f"Thuê xe {row['code']}: {rule}", row["status"], f"Đơn {row.get('order_code') or '—'}.",
+                                   due_at=booking.get("planned_end") if overdue else row.get("requested_start"),
+                                   rule_code=rule, rule_basis="Booking IN_USE quá planned_end" if overdue else "requested_start thuộc ngày bản tin"))
+        if "rentals_overdue" in dashboard and sum(i["details"]["rule_code"] == "RENTAL_OVERDUE" for i in found) != dashboard["rentals_overdue"]:
+            raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={"metric": "rentals_overdue"})
+        return found, len(rows)
 
-    for order in confirmed_orders:
-        items.append(_item(
-            "ORDER", order["code"], "HIGH", "unassigned", "Chưa phân công",
-            f"Đơn {order['code']} cần xử lý", order["status"],
-            f"Đơn {order['code']} đã xác nhận, dịch vụ {order.get('service_type') or 'chưa rõ'}.",
-            details={"service_type": order.get("service_type")},
-        ))
+    def order_scan():
+        rows = _read_pages(core, "/api/sales/orders", token, {"status": "CONFIRMED"})
+        if "orders_confirmed" in dashboard and len(rows) != dashboard["orders_confirmed"]:
+            raise AIUnavailable("DASHBOARD_LIST_MISMATCH", details={"metric": "orders_confirmed"})
+        return [_item("ORDER", row["code"], "HIGH", "role:SAL", "SAL", f"Đơn {row['code']} cần xử lý",
+                      row["status"], f"Dịch vụ {row.get('service_type') or '—'}.", rule_code="ORDER_CONFIRMED",
+                      rule_basis="status=CONFIRMED") for row in rows], len(rows)
 
-    for lot in waiting_lots:
-        items.append(_item(
-            "WAREHOUSE", lot["code"], "HIGH", "unassigned", "Chưa phân công",
-            f"Lô {lot['code']} đang chờ nhập kho", lot["status"],
-            f"Lô thuộc đơn {lot.get('order_code') or 'chưa rõ'} đang chờ nhận hàng.",
-            due_at=lot.get("first_received_at"),
-            details={"order_code": lot.get("order_code")},
-        ))
+    def lot_scan():
+        rows = _read_pages(core, "/api/warehouse/lots", token, {"status": "WAITING_RECEIPT"})
+        found = [_item("WAREHOUSE", row["code"], "HIGH", "role:WHS", "WHS", f"Lô {row['code']} chờ nhập",
+                      row["status"], f"Đơn {row.get('order_code') or '—'}.", rule_code="LOT_WAITING_RECEIPT",
+                      rule_basis="status=WAITING_RECEIPT") for row in rows]
+        stored = _read_pages(core, "/api/warehouse/lots", token, {"status": "IN_STORAGE"})
+        for row in stored:
+            detail = core.get(f"/api/warehouse/lots/{row['code']}", token)
+            due = detail.get("expected_out_at")
+            if due and in_day(due) and sum((row.get("on_hand_by_unit") or {}).values()) > 0:
+                found.append(_item("WAREHOUSE", row["code"], "HIGH", "role:WHS", "WHS",
+                                   f"Lô {row['code']} chờ xuất hôm nay", row["status"],
+                                   "Lô còn tồn và đến giờ xuất dự kiến.", due_at=due,
+                                   rule_code="LOT_OUTBOUND_TODAY",
+                                   rule_basis="IN_STORAGE, còn tồn, expected_out_at thuộc ngày bản tin"))
+        return found, len(rows) + len(stored)
 
-    source_counts = {
-        "trips_overdue": len(critical_trips),
-        "rentals_overdue": len(critical_rentals),
-        "orders_confirmed": len(confirmed_orders),
-        "lots_waiting_receipt": len(waiting_lots),
-    }
-    quality = {
-        "critical_expected": dashboard["trips_overdue"] + dashboard["rentals_overdue"],
-        "critical_included": len(critical_trips) + len(critical_rentals),
-        "critical_complete": (
-            len(critical_trips) == dashboard["trips_overdue"]
-            and len(critical_rentals) == dashboard["rentals_overdue"]
-        ),
-        "by_metric": {
-            metric: {"expected": dashboard[metric], "included": source_counts[metric],
-                     "complete": dashboard[metric] == source_counts[metric]}
-            for metric in ("trips_overdue", "rentals_overdue")
-        },
-    }
-    return {
-        "data_as_of": to_db(cutoff),
-        "dashboard_counts": dashboard,
-        "source_counts": source_counts,
-        "quality": quality,
-        "items": items,
-    }
+    def schedule_scan():
+        rows = _read_pages(core, "/api/fe2/schedule", token,
+                           {"start": to_db(day_start), "end": to_db(day_end)})
+        return [_item("TRIP" if row.get("source_type") == "TRANSPORT" else "RENTAL",
+                      row["source_code"], "HIGH", "role:DSP", "DSP", f"Lịch xe {row['code']}",
+                      row.get("status") or "", f"Bắt đầu {row.get('planned_start') or '—'}.",
+                      due_at=row.get("planned_start"), rule_code="VEHICLE_SCHEDULE_TODAY",
+                      rule_basis="booking giao ngày bản tin") for row in rows], len(rows)
+
+    def receivable_scan():
+        rows = _read_pages(core, "/api/fe2/dashboard/receivables_balance", token)
+        today = local_date(now).isoformat()
+        found = []
+        for row in rows:
+            due = row.get("payment_due_date")
+            if not due or due > today:
+                continue
+            overdue = due < today
+            found.append(_item("ORDER", row["code"], "HIGH", "role:FIN", "FIN",
+                               f"Đơn {row['code']} {'quá hạn' if overdue else 'đến hạn hôm nay'}",
+                               row.get("status") or "", f"Còn phải thu {row.get('amount_vnd', 0)} VND.",
+                               due_at=due, rule_code="RECEIVABLE_OVERDUE" if overdue else "RECEIVABLE_DUE_TODAY",
+                               rule_basis="Core receivables_balance > 0; payment_due_date trước hoặc bằng hôm nay"))
+        return found, len(rows)
+
+    def incident_scan():
+        rows = _read_pages(core, "/api/trips", token)
+        found = []
+        for row in rows:
+            detail = core.get(f"/api/trips/{row['code']}", token)
+            opened = [incident["code"] for incident in detail["incidents"] if incident["status"] == "OPEN"]
+            if opened:
+                item = _item("TRIP", row["code"], "CRITICAL", "role:DSP", "DSP",
+                             f"Chuyến {row['code']} còn {len(opened)} sự cố chưa đóng", row["status"],
+                             f"Sự cố: {', '.join(opened)}.", details={"incident_codes": opened,
+                             "record_code": row["code"]}, rule_code="TRIP_OPEN_INCIDENT",
+                             rule_basis="Chi tiết chuyến có ít nhất một incident status=OPEN")
+                item["item_code"] = f"INC:{row['code']}"
+                found.append(item)
+        return found, len(rows)
+
+    def evidence_scan():
+        rows = _read_pages(core, "/api/trips", token, {"status": "DELIVERED"})
+        found = []
+        for row in rows:
+            detail = core.get(f"/api/trips/{row['code']}", token)
+            if not detail["delivery_evidence"]:
+                item = _item("TRIP", row["code"], "CRITICAL", "role:DSP", "DSP",
+                             f"Chuyến {row['code']} thiếu bằng chứng giao hàng", row["status"],
+                             "Đã giao nhưng chưa có tệp bằng chứng giao nhận.",
+                             details={"record_code": row["code"]}, rule_code="TRIP_DELIVERED_NO_EVIDENCE",
+                             rule_basis="status=DELIVERED và delivery_evidence rỗng")
+                item["item_code"] = f"EVD:{row['code']}"
+                found.append(item)
+        return found, len(rows)
+
+    def warehouse_doc_scan():
+        rows = _read_pages(core, "/api/warehouse/lots", token)
+        found = []
+        for row in rows:
+            if row.get("status") == "CANCELLED":
+                continue
+            response = core.get(f"/api/warehouse/lots/{row['code']}/documents", token)
+            drafts = [doc["code"] for doc in response["items"] if doc["status"] == "DRAFT"]
+            if drafts:
+                item = _item("WAREHOUSE", row["code"], "HIGH", "role:WHS", "WHS",
+                             f"Lô {row['code']} còn {len(drafts)} chứng từ nháp", row["status"],
+                             f"Chứng từ: {', '.join(drafts)}.", details={"document_codes": drafts,
+                             "record_code": row["code"]}, rule_code="LOT_DRAFT_DOCUMENT",
+                             rule_basis="Lô chưa hủy có ít nhất một chứng từ status=DRAFT")
+                item["item_code"] = f"DOC:{row['code']}"
+                found.append(item)
+        return found, len(rows)
+
+    def trip_risk_scan():
+        rows = _read_pages(core, "/api/trips", token, {"status": "UNASSIGNED"})
+        found = []
+        for row in rows:
+            due = row.get("committed_end") or (row.get("booking") or {}).get("planned_end")
+            parsed = _parse_time(due, source="trip.committed_end")
+            if parsed is not None and now <= parsed <= now + timedelta(hours=24):
+                item = _item("TRIP", row["code"], "HIGH", "role:DSP", "DSP",
+                             f"Chuyến {row['code']} chưa phân công, hạn trong 24 giờ", row["status"],
+                             "Cần bố trí xe và tài xế trước giờ cam kết.", due_at=due,
+                             details={"record_code": row["code"]}, rule_code="TRIP_UNASSIGNED_DUE_SOON",
+                             rule_basis="UNASSIGNED và hạn cam kết từ nay đến 24 giờ tới")
+                item["item_code"] = f"RISK:{row['code']}"
+                found.append(item)
+        return found, len(rows)
+
+    def rental_risk_scan():
+        rows = _read_pages(core, "/api/rentals", token, {"status": "UNASSIGNED"})
+        found = []
+        for row in rows:
+            start = row.get("requested_start")
+            parsed = _parse_time(start, source="rental.requested_start")
+            if parsed is not None and now <= parsed <= now + timedelta(hours=24):
+                item = _item("RENTAL", row["code"], "HIGH", "role:DSP", "DSP",
+                             f"Thuê xe {row['code']} chưa giữ xe, bắt đầu trong 24 giờ", row["status"],
+                             "Cần giữ xe trước giờ bắt đầu.", due_at=start,
+                             details={"record_code": row["code"]}, rule_code="RENTAL_UNASSIGNED_START_SOON",
+                             rule_basis="UNASSIGNED và requested_start từ nay đến 24 giờ tới")
+                item["item_code"] = f"RISK:{row['code']}"
+                found.append(item)
+        return found, len(rows)
+
+    for name, fn in (("TRIP", trip_scan), ("RENTAL", rental_scan), ("ORDER", order_scan),
+                     ("WAREHOUSE", lot_scan), ("SCHEDULE", schedule_scan), ("RECEIVABLE", receivable_scan),
+                     ("INCIDENT", incident_scan), ("EVIDENCE", evidence_scan),
+                     ("WAREHOUSE_DOC", warehouse_doc_scan), ("RISK_TRIP", trip_risk_scan),
+                     ("RISK_RENTAL", rental_risk_scan)):
+        if name in selected:
+            scan(name, fn)
+    # The current table keys by record code. Keep the strongest finding and list all rules as evidence.
+    by_code = {}
+    for item in items:
+        previous = by_code.get(item["item_code"])
+        if previous is None or PRIORITIES[item["priority"]] > PRIORITIES[previous["priority"]]:
+            by_code[item["item_code"]] = item
+            if previous:
+                item["details"]["other_rules"] = [previous["details"]["rule_code"]]
+        elif previous:
+            previous["details"].setdefault("other_rules", []).append(item["details"]["rule_code"])
+    visible = [item for item in by_code.values() if PRIORITIES[item["priority"]] >= PRIORITIES[min_priority]]
+    missing = [name for name, state in states.items() if state["status"] == "ERROR"]
+    critical = sum(item["priority"] == "CRITICAL" for item in visible)
+    expected = (dashboard.get("trips_overdue", 0) if "TRIP" in selected else 0) + (
+        dashboard.get("rentals_overdue", 0) if "RENTAL" in selected else 0)
+    return {"data_as_of": data_as_of, "dashboard_counts": dashboard, "source_counts": counts,
+            "quality": {"critical_expected": expected, "critical_included": critical,
+                        "critical_complete": not missing and critical >= expected,
+                        "missing_sources": missing, "sources": states, "filters": {
+                            "source_types": sorted(selected), "min_priority": min_priority}}, "items": visible}
 
 
 def save(conn, *, bulletin_date: date, collected: dict, now: datetime) -> dict:
@@ -259,8 +372,14 @@ def local_date(now: datetime) -> date:
     return now.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date()
 
 
-def generate_for_date(conn, *, core, user, now: datetime, bulletin_date: date | None = None) -> dict:
-    collected = collect(core, user, now=now)
+def generate_for_date(conn, *, core, user, now: datetime, bulletin_date: date | None = None,
+                      source_types=None, min_priority="HIGH") -> dict:
+    collected = collect(core, user, now=now, source_types=source_types, min_priority=min_priority)
+    previous = get(conn, bulletin_date or local_date(now), user.username)
+    if previous:
+        old_sources = previous["quality"].get("sources", {})
+        for name in collected["quality"]["missing_sources"]:
+            collected["quality"]["sources"][name]["updated_at"] = old_sources.get(name, {}).get("updated_at")
     return save(conn, bulletin_date=bulletin_date or local_date(now), collected=collected, now=now)
 
 
