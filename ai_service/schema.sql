@@ -144,6 +144,51 @@ CREATE TABLE IF NOT EXISTS ai_jobs (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_jobs_active
     ON ai_jobs(kind, job_key) WHERE status IN ('QUEUED', 'RUNNING');
 
+-- MAA-02 morning bulletin snapshots and AI-only review/assignment state.
+CREATE TABLE IF NOT EXISTS ai_morning_bulletins (
+    bulletin_date TEXT PRIMARY KEY,
+    generated_at TEXT NOT NULL,
+    data_as_of TEXT NOT NULL,
+    dashboard_counts_json TEXT NOT NULL,
+    source_counts_json TEXT NOT NULL,
+    quality_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_morning_bulletin_items (
+    bulletin_date TEXT NOT NULL REFERENCES ai_morning_bulletins(bulletin_date) ON DELETE CASCADE,
+    item_code TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('TRIP', 'RENTAL', 'ORDER', 'WAREHOUSE')),
+    priority TEXT NOT NULL CHECK (priority IN ('CRITICAL', 'HIGH')),
+    owner_key TEXT NOT NULL,
+    owner_label TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    due_at TEXT,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (bulletin_date, item_code)
+);
+CREATE INDEX IF NOT EXISTS ix_ai_morning_bulletin_priority
+    ON ai_morning_bulletin_items(bulletin_date, priority, owner_key);
+CREATE TABLE IF NOT EXISTS ai_morning_bulletin_assignments (
+    bulletin_date TEXT NOT NULL,
+    item_code TEXT NOT NULL,
+    assigned_to TEXT NOT NULL,
+    assigned_by TEXT NOT NULL,
+    assigned_at TEXT NOT NULL,
+    PRIMARY KEY (bulletin_date, item_code),
+    FOREIGN KEY (bulletin_date, item_code)
+        REFERENCES ai_morning_bulletin_items(bulletin_date, item_code) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ai_morning_bulletin_views (
+    bulletin_date TEXT NOT NULL,
+    item_code TEXT NOT NULL,
+    username TEXT NOT NULL,
+    viewed_at TEXT NOT NULL,
+    PRIMARY KEY (bulletin_date, item_code, username),
+    FOREIGN KEY (bulletin_date, item_code)
+        REFERENCES ai_morning_bulletin_items(bulletin_date, item_code) ON DELETE CASCADE
+);
+
 -- Mức dùng model cho giới hạn ngân sách (AI-NFR-06) và báo cáo chất lượng (MAA-05).
 CREATE TABLE IF NOT EXISTS llm_usage (
     id INTEGER PRIMARY KEY,
@@ -151,6 +196,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     username TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
+    prompt_version TEXT,
     input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
     output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
     cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0),

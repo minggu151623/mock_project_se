@@ -21,7 +21,7 @@ from .llm import LLMGateway, ProviderCall
 from .privacy import PATTERNS
 
 FEATURE = features.AI1_INTAKE.name
-PROMPT_VERSION = "ai1-intake-v3"
+PROMPT_VERSION = "ai1-intake-v4"
 CONFIDENCE_THRESHOLD = 0.80
 HIGH_CONFIDENCE_THRESHOLD = 0.90
 HANDOFF_TIME_FIELDS = (
@@ -67,6 +67,8 @@ FIELD_LABELS = {
 }
 PRIORITY_TIME_FIELDS = ("planned_pickup_at", "requested_start", "expected_in_at", "committed_end")
 ALL_SERVICE_FIELDS = set().union(*map(set, SERVICE_FIELDS.values()))
+# Model thật (Gemini) tự đặt tên khóa như pickup_time, weight nếu prompt không nêu tên chuẩn; rule sẽ loại hết.
+FIELD_NAME_GUIDE = "; ".join(f"{kind}: {', '.join(names)}" for kind, names in SERVICE_FIELDS.items())
 
 
 class NormalizationChange(BaseModel):
@@ -466,22 +468,31 @@ def _clarification_text(output: dict) -> str:
     return "\n".join(parts)[:2000]
 
 
-def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
-            contact: dict, request_code: str | None, settings, now: datetime) -> dict:
+# ---------- Các bước của chuỗi tiếp nhận ----------
+# `analyze()` ghép các bước theo thứ tự cố định. WAA-01 (AI5) gọi từng bước như một tool của Agent.
+
+
+def validate_input(message: str, contact: Any) -> None:
     if not message.strip():
         raise ValidationFailed("Nội dung yêu cầu không được để trống.", details={"field": "message"})
     if not isinstance(contact, dict):
         raise ValidationFailed("Thông tin liên hệ không hợp lệ.", details={"field": "contact"})
 
-    current = None
-    existing_data: dict = {}
-    context: dict = {}
-    if request_code:
-        current = core.get(core_path("/api/sales/requests/{}", request_code), user.token)
-        existing_data = current.get("service_data") or {}
-        context = {"service_type": current["service_type"], "service_data": existing_data,
-                   "status": current["status"]}
 
+def load_request(core, user: AIUser, request_code: str | None) -> dict | None:
+    """Yêu cầu hiện có trên core (đọc bằng token người dùng), hoặc None khi tạo mới."""
+    if not request_code:
+        return None
+    return core.get(core_path("/api/sales/requests/{}", request_code), user.token)
+
+
+def call_model(conn, *, gateway: LLMGateway, user: AIUser, message: str, current: dict | None, now: datetime,
+               feature: str = FEATURE):
+    """Chuẩn hóa, phân loại và trích xuất trong một lần gọi model. Trả (IntakeOutput, versions)."""
+    context: dict = {}
+    if current:
+        context = {"service_type": current["service_type"], "service_data": current.get("service_data") or {},
+                   "status": current["status"]}
     task = (
         "Phân tích yêu cầu khách hàng bằng tiếng Việt. Trả bản chuẩn hóa riêng, không ghi đè bằng chứng gốc. "
         "Chuẩn hóa khoảng trắng thừa; chuẩn hóa cách viết ngày/giờ, khối lượng kg/tấn và dấu phân tách số điện thoại "
@@ -491,7 +502,17 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
         "Không đổi tiền, địa chỉ, mã định danh, biển số, số lượng hoặc tên riêng nếu có bất kỳ nghi ngờ nào. "
         "Chọn TRANSPORT/RENTAL/WAREHOUSE hoặc UNKNOWN; nhận diện ý định. "
         "Trích field dịch vụ phù hợp, mỗi field phải có source_text nguyên văn và confidence từ 0 đến 1. "
+        f"Khóa của extracted_fields chỉ được dùng đúng các tên sau, không tự đặt tên khác: {FIELD_NAME_GUIDE}. "
+        "Định dạng value: thời gian là ISO 8601 có múi giờ Việt Nam, ví dụ 2026-12-20T15:30:00+07:00 "
+        "(chỉ khi ngày giờ rõ ràng; nếu mơ hồ thì bỏ field và ghi vào ambiguous_source_spans); "
+        "cargo_weight_kg và min_capacity_kg là số kg (1,5 tấn là 1500, khoảng 800kg là 800); "
+        "pickup_from_warehouse và transport_required là true/false; value không lặp lại chữ thừa như 'lấy hàng tại'. "
+        "Chỉ điền field khi khách nêu trực tiếp, không suy từ field khác: không suy min_capacity_kg từ tên loại xe "
+        "(thuê xe tải 5 tấn mà không nêu tải trọng tối thiểu thì min_capacity_kg còn thiếu); "
+        "chỉ điền pickup_from_warehouse (true) khi khách nói rõ lấy hàng từ kho trung chuyển của công ty, "
+        "kho của khách hay địa chỉ có chữ 'kho' thì để là pickup_address. "
         "Thuê xe có thể có handover_location; kho có thể có transport_required (true/false) và lines gồm item_code, item_name, expected_qty, unit_code. "
+        "Khóa của clarification_questions là đúng tên field còn thiếu ở trên (hoặc service_type). "
         "Không đưa số điện thoại, email hay giấy tờ vào field nghiệp vụ. Không đoán dữ liệu không có. "
         "Nếu chuẩn hóa có cách hiểu khác nhau, giữ nguyên và liệt kê đúng chuỗi gốc trong ambiguous_source_spans. "
         "Liệt kê conflicting_fields khi dữ liệu trong field mâu thuẫn; chỉ tạo câu hỏi ngắn, trung tính cho field thiếu, "
@@ -503,14 +524,22 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
         f"Thời điểm phân tích (giờ Việt Nam): {now.astimezone(VN_TZ).isoformat()}."
     )
     llm = gateway.generate(
-        conn, user=user, feature=FEATURE, prompt_version=PROMPT_VERSION, task=task,
+        conn, user=user, feature=feature, prompt_version=PROMPT_VERSION, task=task,
         # Gateway che PII và đánh dấu cả nội dung khách lẫn context là dữ liệu không đáng tin.
         untrusted={"customer_request": message, "existing_record_context": store.dumps(context)},
         output_model=IntakeOutput, now=now,
     )
-    output = llm.output
+    return llm.output, llm.versions
+
+
+def validate_output(message: str, output: IntakeOutput, current: dict | None, now: datetime) -> dict:
+    """Kiểm kết quả model bằng rule: nguồn trích dẫn, PII, giá trị hợp lệ, trường bắt buộc, mâu thuẫn, ưu tiên.
+
+    Trả dict dùng được cho bước sau (`prepare_review`); `extracted` là dict của `ExtractedValue`.
+    """
+    existing_data = (current or {}).get("service_data") or {}
     allowed_fields = set(SERVICE_FIELDS.get(output.service_type, ())) or ALL_SERVICE_FIELDS
-    extracted = {}
+    extracted: dict[str, ExtractedValue] = {}
     invalid_fields = []
     for key, value in output.extracted_fields.items():
         if key not in allowed_fields:
@@ -557,10 +586,6 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
     conflicting_fields = sorted(
         (set(output.conflicting_fields) & allowed_fields) | date_conflicts | set(field_conflicts)
     )
-    questions = _validated_clarification_questions(
-        service_type, missing, output.clarification_questions, conflicting_fields)
-    contact_evidence = _extract_contact_evidence(message)
-    priority = _priority(message, now, extracted)
     unclear_points = list(output.unclear_points)
     if ambiguous_spans:
         unclear_points.append("Có đoạn nguồn mơ hồ; các đoạn đó được giữ nguyên trong bản chuẩn hóa.")
@@ -569,30 +594,52 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
         unclear_points.append(f"Giá trị trích xuất chưa qua kiểm tra hợp lệ: {labels}. SAL cần xác minh.")
     if service_type == "UNKNOWN":
         unclear_points.append("Nội dung có thể được hiểu theo nhiều cách; SAL cần xác nhận với khách trước khi tạo yêu cầu.")
+    return {
+        "normalized_text": normalized, "normalization_changes": changes,
+        "service_type": service_type, "service_type_confidence": output.service_type_confidence,
+        "intent": intent, "intent_confidence": output.intent_confidence,
+        "priority": _priority(message, now, extracted),
+        "extracted": extracted, "invalid_fields": invalid_fields, "missing_fields": missing,
+        "ambiguous_source_spans": ambiguous_spans, "conflicting_fields": conflicting_fields,
+        "field_conflicts": field_conflicts, "unclear_points": list(dict.fromkeys(unclear_points)),
+    }
 
+
+def prepare_review(output: IntakeOutput, checked: dict, request_code: str | None) -> dict:
+    """Câu hỏi làm rõ và tóm tắt bàn giao (SRI-05) từ kết quả đã kiểm. Trả bản review để SAL xem."""
+    extracted: dict[str, ExtractedValue] = checked["extracted"]
+    questions = _validated_clarification_questions(
+        checked["service_type"], checked["missing_fields"], output.clarification_questions,
+        checked["conflicting_fields"])
     review = {
-        "normalized_text": normalized,
-        "normalization_changes": changes,
-        "service_type": service_type,
-        "service_type_confidence": output.service_type_confidence,
-        "intent": intent,
-        "intent_confidence": output.intent_confidence,
-        "priority": priority,
+        "normalized_text": checked["normalized_text"],
+        "normalization_changes": checked["normalization_changes"],
+        "service_type": checked["service_type"],
+        "service_type_confidence": checked["service_type_confidence"],
+        "intent": checked["intent"],
+        "intent_confidence": checked["intent_confidence"],
+        "priority": checked["priority"],
         "extracted_fields": {key: value.model_dump() for key, value in extracted.items()},
-        "missing_fields": missing,
-        "ambiguous_source_spans": ambiguous_spans,
-        "conflicting_fields": conflicting_fields,
-        "field_conflicts": field_conflicts,
-        "unclear_points": list(dict.fromkeys(unclear_points)),
+        "missing_fields": checked["missing_fields"],
+        "ambiguous_source_spans": checked["ambiguous_source_spans"],
+        "conflicting_fields": checked["conflicting_fields"],
+        "field_conflicts": checked["field_conflicts"],
+        "unclear_points": checked["unclear_points"],
         "clarification_questions": questions,
         "handoff_summary": "",
     }
     review["handoff_summary"] = _build_handoff_summary(
-        output.handoff_summary, service_type=service_type, intent=intent, fields=extracted,
-        missing=missing, questions=questions, unclear_points=review["unclear_points"],
-        priority=priority, request_code=request_code,
+        output.handoff_summary, service_type=checked["service_type"], intent=checked["intent"], fields=extracted,
+        missing=checked["missing_fields"], questions=questions, unclear_points=review["unclear_points"],
+        priority=checked["priority"], request_code=request_code,
     )
-    private_values = tuple(
+    return review
+
+
+def private_values_of(message: str, contact: dict) -> tuple[str, ...]:
+    """Giá trị liên hệ cần che khi lưu: thông tin người dùng nhập và bằng chứng liên hệ trong nội dung."""
+    contact_evidence = _extract_contact_evidence(message)
+    return tuple(
         str(value).strip() for value in [
             *contact.values(),
             *(
@@ -602,56 +649,87 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
             ),
         ] if isinstance(value, str) and value.strip()
     )
+
+
+def redact_for_storage(value: Any, message: str, contact: dict) -> Any:
+    return _redact_pii_for_storage(value, private_values_of(message, contact))
+
+
+def save_review(conn, *, user: AIUser, message: str, contact: dict, current: dict | None,
+                request_code: str | None, review: dict, versions: dict, settings, now: datetime,
+                feature: str = FEATURE, subject_ref: str | None = None) -> dict:
+    """Lưu kết quả (đã che PII) và đề xuất ghi chờ SAL xác nhận. Không ghi thẳng vào core.
+
+    - Yêu cầu mới, đủ trường bắt buộc với độ tin cậy cao và đủ liên hệ: đề xuất tạo yêu cầu nội bộ.
+    - Yêu cầu NEW/CLARIFYING còn điểm cần làm rõ: đề xuất ghi phần làm rõ.
+    """
+    private_values = private_values_of(message, contact)
     result = store.record_result(
-        conn, feature=FEATURE, subject_ref=request_code or "NEW_INTAKE",
+        conn, feature=feature, subject_ref=subject_ref or request_code or "NEW_INTAKE",
         subject_version=current["version"] if current else None, username=user.username,
-        versions=llm.versions,
+        versions=versions,
         input_ref={"request_code": request_code, "request_version": current["version"] if current else None},
         output=_redact_pii_for_storage(review, private_values), now=now,
     )
     result["output"] = review
 
     action = None
+    service_type = review["service_type"]
+    missing = review["missing_fields"]
+    conflicting_fields = review["conflicting_fields"]
     ready_fields = {
-        key: item.value for key, item in extracted.items()
-        if item.confidence >= HIGH_CONFIDENCE_THRESHOLD and item.value not in (None, "", [])
+        key: item["value"] for key, item in review["extracted_fields"].items()
+        if item["confidence"] >= HIGH_CONFIDENCE_THRESHOLD and item["value"] not in (None, "", [])
     }
     required = REQUIRED_FIELDS.get(service_type, ())
     contact_ready = all(str(contact.get(key, "")).strip() for key in ("name", "contact_name", "phone"))
     if (not current and service_type in REQUIRED_FIELDS and not missing and not conflicting_fields
             and contact_ready and all(key in ready_fields for key in required)):
         action = pending.propose(
-            conn, feature=FEATURE, subject_ref=result["code"], method="POST", path="/api/sales/requests",
+            conn, feature=feature, subject_ref=result["code"], method="POST", path="/api/sales/requests",
             body={"service_type": service_type, "contact": contact, "service_data": ready_fields},
             before={"request": "Chưa tạo"},
             after={"service_type": service_type, "contact": contact, "service_data": ready_fields},
             summary="Tạo yêu cầu nội bộ từ thông tin SAL kiểm tra", user=user,
             ttl_minutes=settings.pending_action_ttl_minutes, now=now,
         )
-    elif current and current["status"] in ("NEW", "CLARIFYING") and (questions or unclear_points):
+    elif current and current["status"] in ("NEW", "CLARIFYING") and (
+            review["clarification_questions"] or review["unclear_points"]):
         clarification = _redact_pii_for_storage(
             _clarification_text(review), private_values)
         body = {"version": current["version"], "clarification": clarification}
         if current["status"] == "NEW":
             body["status"] = "CLARIFYING"
         action = pending.propose(
-            conn, feature=FEATURE, subject_ref=request_code, method="PATCH",
+            conn, feature=feature, subject_ref=request_code, method="PATCH",
             path=core_path("/api/sales/requests/{}", request_code), body=body,
             before={"status": current["status"], "version": current["version"]},
             after={"status": body.get("status", current["status"]), "clarification": clarification},
             summary="Ghi phần làm rõ sau khi SAL kiểm tra", user=user,
             ttl_minutes=settings.pending_action_ttl_minutes, now=now,
         )
+    return {"result": result, "pending_action": action}
 
-    request_info = None
-    if current:
-        request_info = {
-            "code": current["code"], "status": current["status"], "version": current["version"],
-            "service_type": current["service_type"],
-        }
+
+def request_info(current: dict | None) -> dict | None:
+    if not current:
+        return None
+    return {"code": current["code"], "status": current["status"], "version": current["version"],
+            "service_type": current["service_type"]}
+
+
+def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str,
+            contact: dict, request_code: str | None, settings, now: datetime) -> dict:
+    validate_input(message, contact)
+    current = load_request(core, user, request_code)
+    output, versions = call_model(conn, gateway=gateway, user=user, message=message, current=current, now=now)
+    checked = validate_output(message, output, current, now)
+    review = prepare_review(output, checked, request_code)
+    saved = save_review(conn, user=user, message=message, contact=contact, current=current,
+                        request_code=request_code, review=review, versions=versions, settings=settings, now=now)
     return {
-        "result": result, "pending_action": action, "original_text": message, "request": request_info,
-        "contact_evidence": contact_evidence,
+        "result": saved["result"], "pending_action": saved["pending_action"], "original_text": message,
+        "request": request_info(current), "contact_evidence": _extract_contact_evidence(message),
     }
 
 

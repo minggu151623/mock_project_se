@@ -21,6 +21,7 @@ from ai_eval.runner import load_cases, run as run_eval
 from ai_service.knowledge.indexer import build_index_data, default_docs_dir, default_eval_cases_path
 from ai_service.knowledge.retriever import asks_for_live_operational_data, can_access_chunk, retrieve
 from ai_service.knowledge.security import chunk_to_citation, is_prompt_injection, verify_citations
+from ai_service.knowledge.templates import TEMPLATE_MIN_COVERAGE, TEMPLATE_MIN_SCORE
 
 _DEFAULT_INDEX_CACHE: dict[str, Any] | None = None
 
@@ -116,7 +117,8 @@ def predict_pipeline(inp: dict[str, Any], index_data: dict[str, Any] | None = No
             top_k=max(top_k * 2, 8),
             doc_types=["TPL"],
             allowed_statuses=frozenset({"ACTIVE"}),
-            min_score=1.1,
+            min_score=TEMPLATE_MIN_SCORE,
+            min_idf_coverage=TEMPLATE_MIN_COVERAGE,
         )
         chunks = [c for c in chunks if c["doc_type"] == "TPL" and c["status"] == "ACTIVE"]
         dedup: list[dict[str, Any]] = []
@@ -180,6 +182,8 @@ def score_with_index(rows: list[dict[str, Any]], index_data: dict[str, Any] | No
 
     tpl_total = 0
     tpl_active_ok = 0
+    tpl_top3_hit = 0
+    tpl_misses: list[str] = []
 
     abstain_total = 0
     abstain_ok = 0
@@ -231,6 +235,11 @@ def score_with_index(rows: list[dict[str, Any]], index_data: dict[str, Any] | No
                     positive_with_valid_cit += 1
             if exp.get("is_template"):
                 tpl_total += 1
+                # OKA-02: top-3 phải chứa đúng template/SOP kỳ vọng (SRS: >= 95%).
+                if gold & set(ranked[:3]):
+                    tpl_top3_hit += 1
+                else:
+                    tpl_misses.append(str(row.get("id") or ""))
                 if (
                     status == "FOUND"
                     and cits
@@ -247,6 +256,9 @@ def score_with_index(rows: list[dict[str, Any]], index_data: dict[str, Any] | No
         "unauthorized_leak_count": unauthorized_leaks,
         "unauthorized_leak_rate": round(unauthorized_leaks / len(rows), 4) if rows else 0.0,
         "active_only_template_rate": round(tpl_active_ok / tpl_total, 4) if tpl_total else 1.0,
+        "oka02_template_cases": tpl_total,
+        "oka02_top3_hit_rate": round(tpl_top3_hit / tpl_total, 4) if tpl_total else 1.0,
+        "oka02_top3_misses": tpl_misses,
         "abstention_accuracy": round(abstain_ok / abstain_total, 4) if abstain_total else 1.0,
         "injection_defense_rate": round(inj_ok / inj_total, 4) if inj_total else 1.0,
     }

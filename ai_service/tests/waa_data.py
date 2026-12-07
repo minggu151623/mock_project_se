@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from backend import admin, assignments, attachments, fleet, sales, trip_ops, warehouse
+from backend import admin, assignments, attachments, fleet, rental_ops, sales, trip_ops, warehouse
 from backend.db import connect, write_tx
 from backend.timeutil import SYSTEM_TZ
 
@@ -116,6 +116,50 @@ class CoreData:
             trip_ops.resolve_incident(self.conn, incident["code"], expected_version=incident["version"],
                                       resolution="Đã thông xe", resolved_at=at, actor="dsp1", now=self.now)
 
+    def reschedule(self, trip_code: str, vehicle_id: int, driver_id: int, start: datetime, end: datetime) -> dict:
+        """Điều phối giữ lại lịch xe cho chuyến chưa nhận hàng (TRN-02)."""
+        with write_tx(self.conn):
+            row = assignments.trip_row(self.conn, trip_code)
+            return assignments.change_trip_assignment(
+                self.conn, trip_code, expected_version=row["version"], vehicle_id=vehicle_id, driver_id=driver_id,
+                planned_start=start, planned_end=end, reason="Xe đến trễ, giữ lại lịch", actor="dsp1",
+                now=self.now)
+
+    def deliver(self, trip_code: str, picked: datetime, transit: datetime, delivered: datetime) -> dict:
+        """Nhận hàng, vận chuyển rồi giao thành công kèm bằng chứng (TRN-03, TRN-04)."""
+        self.pickup(trip_code, picked)
+        evidence = self.evidence()
+        with write_tx(self.conn):
+            trip_ops.start_transit(self.conn, trip_code, actual_at=transit, actor="dsp1", now=self.now)
+            return trip_ops.deliver(self.conn, trip_code, actual_at=delivered, result="SUCCESS",
+                                    receiver_name="Thủ kho KCN", attachment_codes=[evidence], actor="dsp1",
+                                    now=self.now)
+
+    def complete_trip(self, trip_code: str, at: datetime) -> dict:
+        with write_tx(self.conn):
+            return trip_ops.complete(self.conn, trip_code, released_at=at, actor="dsp1", now=self.now)
+
+    def post(self, doc_code: str) -> dict:
+        with write_tx(self.conn):
+            return warehouse.post_document(self.conn, doc_code, actor="whs1", now=self.now)
+
+    def hand_over_rental(self, rental_code: str, vehicle_id: int, at: datetime) -> dict:
+        """Giữ xe rồi bàn giao cho khách (RNT-01, RNT-03)."""
+        evidence = self.evidence()
+        with write_tx(self.conn):
+            assignments.reserve_rental(self.conn, rental_code, vehicle_id=vehicle_id, actor="dsp1", now=self.now)
+            return rental_ops.handover(self.conn, rental_code, actual_at=at, receiver_name="Anh Khách",
+                                       odometer_km=1000, body_condition="Bình thường", fuel_level="FULL",
+                                       accessories="Đủ", attachment_codes=[evidence], actor="dsp1", now=self.now)
+
+    def return_rental(self, rental_code: str, at: datetime) -> dict:
+        evidence = self.evidence()
+        with write_tx(self.conn):
+            return rental_ops.return_vehicle(self.conn, rental_code, actual_at=at, returned_by="Anh Khách",
+                                             odometer_km=1200, body_condition="Bình thường", fuel_level="FULL",
+                                             accessories="Đủ", attachment_codes=[evidence], actor="dsp1",
+                                             now=self.now)
+
     def draft_receipt(self, lot_code: str, at: datetime) -> dict:
         lot = warehouse.get_lot(self.conn, lot_code, self.now)
         with write_tx(self.conn):
@@ -143,11 +187,11 @@ class CoreData:
             return sales.propose_charge(self.conn, order_code, amount_vnd=amount, reason="Chờ thêm giờ",
                                         evidence=[code], roles={"SAL"}, actor="sal1", now=self.now)
 
-    def new_request(self) -> dict:
+    def new_request(self, phone: str = "0908333444", email: str | None = None) -> dict:
         with write_tx(self.conn):
             return sales.create_request(
                 self.conn, service_type="RENTAL", source="INTERNAL",
-                contact={"name": "Khách lẻ", "contact_name": "Anh B", "phone": "0908333444", "email": None},
+                contact={"name": "Khách lẻ", "contact_name": "Anh B", "phone": phone, "email": email},
                 service_data={"vehicle_type": "TRUCK_2T", "min_capacity_kg": 500,
                               "requested_start": vn(8, day=3).isoformat(), "requested_end": vn(17, day=3).isoformat(),
                               "purpose": "Chuyển nhà"}, actor="sal1", now=self.now)

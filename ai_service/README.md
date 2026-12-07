@@ -69,6 +69,31 @@ Tài liệu API: http://localhost:8800/docs
 | `AI_MAX_AGENT_STEPS` | `10` | Số bước tối đa của Agent |
 | `AI_PENDING_TTL_MINUTES` | `30` | Hạn xác nhận một đề xuất ghi |
 | `AI_SVC_USERNAME`, `AI_SVC_PASSWORD` | trống | Tài khoản dịch vụ cho job nền |
+| `AI_MAA02_RUN_AT` | `07:00` | Giờ chạy bản tin MAA-02, múi giờ Asia/Ho_Chi_Minh |
+
+### MAA-02 — Bản tin vận hành đầu ngày
+
+MAA-02 is deterministic and does not call an LLM. It reads the dashboard and paginated
+operational lists through Core APIs using the signed-in MGR for manual generation, or
+`AI_SVC_USERNAME` / `AI_SVC_PASSWORD` for the daily worker. The service account needs
+DSP, FIN, and WHS roles for the role-scoped source APIs; it does not need MGR. The worker
+only sends GET requests to Core. Core roles do not offer read-only variants.
+
+- Critical: overdue transport trips and overdue vehicle rentals.
+- High: confirmed orders and warehouse lots waiting for receipt.
+- Counts for overdue trips, overdue rentals, and confirmed orders must match their
+  corresponding dashboard metrics before a snapshot is saved. The dashboard has no
+  metric for waiting-receipt lots, so that count is explicitly sourced from the lot-list API.
+- Snapshots, per-manager viewed state, and local assignment state are stored only in
+  the AI database. Assignments in this bulletin do not notify staff or write to Core.
+- Start the AI service as usual to enable the daily worker; configure a dedicated
+  service account with DSP, FIN, and WHS roles and its credentials in the process
+  environment. The worker catches up once on startup if today's scheduled time has
+  passed and skips dates already completed.
+- MGR users can generate/update today's snapshot from the AI web page. The 10-day pilot
+  baseline is `ai_eval/analytics/bulletin_cases.jsonl`; run
+  `python -m ai_eval.analytics.evaluate_bulletin` to compare today's snapshot with Core
+  and review 10-day critical coverage. The pilot cannot pass until ten daily snapshots exist.
 
 Khi có API key, dùng Gemini thật theo 3 bước:
 
@@ -158,15 +183,22 @@ trace = runner.run(conn, core=core, user=user, subject_ref=request_code, policy=
 
 ## AI5 – Agent theo quy trình (Section 5)
 
-Ba Agent dùng chung `agent/runtime.py`. Cả ba chỉ đọc core bằng token người dùng, không có tool ghi, không tạo `pending_action`. Mọi kết luận, số tiền, xung đột lịch do rule (code) tính; model chỉ trích dữ kiện, tóm tắt và viết nháp. Model lỗi hoặc viết sai thì dùng bản dựng bằng code.
+Năm Agent dùng chung `agent/runtime.py` và đọc core bằng token người dùng. Mọi kết luận, số tiền, xung đột lịch do rule (code) tính; model chỉ trích dữ kiện, tóm tắt và viết nháp. Model lỗi hoặc viết sai thì dùng bản dựng bằng code.
+
+- WAA-02, 03, 04, 05 không có tool ghi, không tạo `pending_action`.
+- WAA-01 có một tool `PROPOSE_WRITE` (`save_draft`): tạo đề xuất ghi chờ SAL xác nhận, qua đúng hai API ghi của AI1 trong `WRITE_ALLOWLIST`. Agent không tự tạo yêu cầu, không báo giá, không tạo đơn.
 
 | Tính năng | Vai trò | Endpoint | Việc |
 |---|---|---|---|
 | `waa05_daily_reconcile` (WAA-05) | DSP, WHS, FIN, SAL, MGR | `POST /ai/waa/reconcile/run`, `GET /ai/waa/reconcile/issues`, `POST /ai/waa/reconcile/issues/{code}/close`, `GET /ai/waa/reconcile/runs` | 20 rule đối soát; mỗi lần chạy lưu snapshot (giờ, phiên bản rule, trạng thái từng nguồn); ngoại lệ khóa theo (ngày, rule, mã hồ sơ) nên chạy lại không trùng; người phụ trách đóng từng mục |
-| `waa02_incident_assist` (WAA-02) | DSP, MGR | `POST /ai/waa/incidents/analyze` | Mức độ và người nhận việc theo rule (model chỉ được nâng mức), dữ kiện có đoạn nguồn, dữ liệu thiếu, checklist có trích dẫn, biên bản nháp theo TPL-TRN-001, thông báo nháp đã lọc cam kết |
+| `waa01_request_completion` (WAA-01) | SAL | `POST /ai/waa/requests/complete` | Ghép chuỗi AI1 thành Agent: đọc yêu cầu → kiểm tra trùng (cùng số điện thoại, email, khách hàng) → chuẩn hóa, phân loại, trích xuất → kiểm trường bắt buộc → tra quy trình (tool `tra_cuu_quy_dinh` của AI2) → câu hỏi và tóm tắt → lưu bản nháp. Có yêu cầu tương tự thì dừng cho SAL xem. Gửi lại cùng nội dung thì mở lại trace cũ, không tạo bản nháp thứ hai; tool lỗi thì chạy tiếp từ bước lỗi. Trace không chứa nội dung khách và số liên hệ |
+| `waa02_incident_assist` (WAA-02) | DSP, MGR | `POST /ai/waa/incidents/analyze` | Mức độ và người nhận việc theo rule (model chỉ được nâng mức), dữ kiện có đoạn nguồn, dữ liệu thiếu, checklist có trích dẫn, biên bản nháp theo TPL-TRN-001, thông báo nháp đã lọc cam kết. Đoạn SOP lấy qua tool `tra_cuu_quy_dinh` (AI2); chứng từ đính kèm (`attachment_code` hoặc `document_code`) tóm tắt qua `tom_tat_chung_tu` (AI3), lỗi thì ghi lý do và chạy tiếp |
+| `waa03_complaint_triage` (WAA-03) | SAL, MGR | `POST /ai/waa/complaints/analyze` | Chủ đề, bộ phận, mức khẩn, cờ MGR review theo rule (model chỉ được nâng mức); bồi thường, pháp lý, dữ liệu cá nhân luôn cần MGR; cảm xúc chỉ đổi giọng phản hồi; mốc thời gian lấy từ hồ sơ; phản hồi nháp lọc cam kết và số tiền, không tự gửi |
 | `waa04_change_analysis` (WAA-04) | SAL, MGR | `POST /ai/waa/changes/analyze` | Ma trận trạng thái: làm được / bị chặn / cần ngoại lệ, kèm BR áp dụng, ảnh hưởng (số liệu từ API), lựa chọn và việc cần người có quyền; cùng đầu vào và cùng phiên bản dữ liệu thì trả lại kết quả cũ |
 
-Code ở `ai_service/waa/`, màn hình ở `ai_web/src/pages/DailyReconcile.jsx`, `IncidentAssist.jsx`, `ChangeAnalysis.jsx`, eval ở `ai_eval/ai5/`.
+Code ở `ai_service/waa/`. Màn hình ở `ai_web/src/pages/`: `RequestCompletion.jsx`, `DailyReconcile.jsx`, `IncidentAssist.jsx`, `ComplaintTriage.jsx`, `ChangeAnalysis.jsx`. Eval ở `ai_eval/ai5/`.
+
+WAA-01 gọi các bước của `intake.py` (AI1) qua các hàm `load_request`, `call_model`, `validate_output`, `prepare_review`, `save_review`. `intake.analyze()` ghép đúng các hàm đó nên hành vi của AI1 không đổi. Sửa các hàm này thì chạy cả test của AI1 và WAA-01.
 
 ## Còn thiếu ở core
 

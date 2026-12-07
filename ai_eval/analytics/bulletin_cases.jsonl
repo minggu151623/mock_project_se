@@ -1,0 +1,4 @@
+{"source_type":"TRIP","path":"/api/trips","filters":{"overdue_only":true},"priority":"CRITICAL","dashboard_metric":"trips_overdue","rule":"trip_dashboard_overdue"}
+{"source_type":"RENTAL","path":"/api/rentals","filters":{"overdue_only":true},"priority":"CRITICAL","dashboard_metric":"rentals_overdue","rule":"rental_dashboard_overdue"}
+{"source_type":"ORDER","path":"/api/sales/orders","filters":{"status":"CONFIRMED"},"priority":"HIGH","dashboard_metric":"orders_confirmed","rule":"all"}
+{"source_type":"WAREHOUSE","path":"/api/warehouse/lots","filters":{"status":"WAITING_RECEIPT"},"priority":"HIGH","dashboard_metric":null,"rule":"all"}

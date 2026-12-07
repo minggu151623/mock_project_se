@@ -21,6 +21,9 @@ def connect(path: str) -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+    # Bản ghi cũ chưa có phiên bản prompt; NULL giữ nguyên ý nghĩa chưa ghi nhận.
+    if "prompt_version" not in {row["name"] for row in conn.execute("PRAGMA table_info(llm_usage)")}:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN prompt_version TEXT")
 
 
 @contextmanager

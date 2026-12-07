@@ -201,13 +201,14 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
 
 
 def record_usage(conn, *, feature: str, username: str, provider: str, model: str, input_tokens: int,
-                 output_tokens: int, cost_micro_usd: int, latency_ms: int, outcome: str, now: datetime) -> None:
+                 output_tokens: int, cost_micro_usd: int, latency_ms: int, outcome: str, now: datetime,
+                 prompt_version: str | None = None) -> None:
     with write_tx(conn):
         conn.execute(
-            "INSERT INTO llm_usage(feature, username, provider, model, input_tokens, output_tokens, cost_micro_usd, "
-            "latency_ms, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (feature, username, provider, model, input_tokens, output_tokens, cost_micro_usd, latency_ms,
-             outcome, to_db(now)),
+            "INSERT INTO llm_usage(feature, username, provider, model, prompt_version, input_tokens, output_tokens, cost_micro_usd, "
+            "latency_ms, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (feature, username, provider, model, prompt_version, input_tokens, output_tokens, cost_micro_usd,
+             latency_ms, outcome, to_db(now)),
         )
 
 
@@ -218,6 +219,17 @@ def tokens_used_since(conn, username: str, since: datetime) -> int:
     return int(row[0])
 
 
+def feedback_summary(conn, *, since: datetime) -> list[dict]:
+    """Feedback events by feature, including features without model calls.
+
+    Events are not unique results or a model accuracy measurement.
+    """
+    return [dict(r) for r in conn.execute(
+        "SELECT r.feature, SUM(f.decision='ACCEPT') AS accepted, SUM(f.decision='EDIT') AS edited, "
+        "SUM(f.decision='REJECT') AS rejected FROM ai_feedback f JOIN ai_results r ON r.code=f.result_code "
+        "WHERE f.created_at >= ? GROUP BY r.feature ORDER BY r.feature", (to_db(since),)).fetchall()]
+
+
 def usage_summary(conn, *, since: datetime) -> list[dict]:
     rows = conn.execute(
         "SELECT feature, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens, "
@@ -225,10 +237,7 @@ def usage_summary(conn, *, since: datetime) -> list[dict]:
         "SUM(CASE WHEN outcome != 'OK' THEN 1 ELSE 0 END) AS errors, MAX(latency_ms) AS max_latency_ms "
         "FROM llm_usage WHERE created_at >= ? GROUP BY feature, model ORDER BY feature",
         (to_db(since),)).fetchall()
-    feedback = {r["feature"]: dict(r) for r in conn.execute(
-        "SELECT r.feature, SUM(f.decision='ACCEPT') AS accepted, SUM(f.decision='EDIT') AS edited, "
-        "SUM(f.decision='REJECT') AS rejected FROM ai_feedback f JOIN ai_results r ON r.code=f.result_code "
-        "WHERE f.created_at >= ? GROUP BY r.feature", (to_db(since),)).fetchall()}
+    feedback = {r["feature"]: r for r in feedback_summary(conn, since=since)}
     out = []
     for r in rows:
         item = dict(r)
