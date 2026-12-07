@@ -47,7 +47,209 @@ function Services({ catalogs }) { const items = [{ icon: Truck, type: 'TRANSPORT
 function TrackStep({icon,title,text,done}) { return <div className="track-step"><span className={done?'step-icon done':'step-icon'}>{icon}</span><span><b>{title}</b><small>{text}</small></span><span className={done?'step-check done':'step-check'}>{done?'✓':'·'}</span></div> }
 function PublicFooter({go}) { return <footer className="public-footer"><div className="wrap footer-row"><a className="brand brand-light" href="/" onClick={e => {e.preventDefault();go('/')}}><span className="brand-mark"><Truck size={20}/></span><span>HỢP VẬN<small>LOGISTICS & WAREHOUSING</small></span></a><span>Vận chuyển vững vàng, đồng hành dài lâu.</span><span>© 2026 Hợp Vận</span></div></footer> }
 
-function PublicRequest({catalogs}) { const [type,setType]=useState('TRANSPORT');const [busy,setBusy]=useState(false);const [result,setResult]=useState(null);const [error,setError]=useState(''); const submit=async e=>{e.preventDefault();setError('');setBusy(true);const d=new FormData(e.currentTarget);const contact={name:d.get('name'),phone:d.get('phone'),email:d.get('email'),company:d.get('company')};const service_data=type==='TRANSPORT'?{pickup_address:d.get('pickup'),delivery_address:d.get('delivery'),cargo_description:d.get('cargo'),estimated_weight_kg:Number(d.get('weight')||0)}:type==='RENTAL'?{vehicle_type:d.get('vehicle_type'),start_at:d.get('start_at'),end_at:d.get('end_at'),pickup_address:d.get('pickup')}: {warehouse_address:d.get('warehouse_address'),goods_description:d.get('cargo'),estimated_quantity:Number(d.get('quantity')||0),unit:d.get('unit')||'KIEN'};try{const r=await api('/public/requests',{method:'POST',headers:{'Idempotency-Key':key()},body:{service_type:type,contact,service_data,data_use_acknowledged:d.get('ack')==='on'}});setResult(r)}catch(err){setError(err.message)}finally{setBusy(false)}};return <div className="form-shell"><div className="form-aside"><div className="aside-icon"><Headphones/></div><h3>Chúng tôi sẽ liên hệ bạn sớm.</h3><p>Chia sẻ nhu cầu, đội ngũ chuyên viên sẽ tư vấn giải pháp phù hợp.</p><div className="aside-meta"><span><Clock3 size={15}/> Phản hồi trong giờ làm việc</span><span><ShieldCheck size={15}/> Thông tin được bảo mật</span></div></div>{result?<div className="form-content success-state"><span className="success-ring"><BadgeCheck size={29}/></span><h2>Đã nhận yêu cầu!</h2><p>Mã yêu cầu <b>{result.request_code || result.code}</b></p>{result.lookup_token && <div className="token-box"><strong>Token tra cứu — chỉ hiển thị lần này</strong><code>{result.lookup_token}</code><small>Hãy lưu lại token để tra cứu tiến độ.</small></div>}<button className="btn btn-primary" onClick={()=>{setResult(null);window.scrollTo(0,0)}}>Gửi yêu cầu khác</button></div>:<form className="form-content" onSubmit={submit}><div className="form-head"><h2>Thông tin yêu cầu</h2><p>Các trường có dấu * là bắt buộc.</p></div><label>Loại dịch vụ <select value={type} onChange={e=>setType(e.target.value)}><option value="TRANSPORT">Vận chuyển hàng hóa</option><option value="RENTAL">Thuê xe tải</option><option value="WAREHOUSE">Kho trung chuyển</option></select></label><div className="two-fields"><label>Họ và tên *<input name="name" required placeholder="Nguyễn Văn An"/></label><label>Số điện thoại *<input name="phone" required type="tel" placeholder="090 123 4567"/></label></div><div className="two-fields"><label>Email<input name="email" type="email" placeholder="ban@congty.vn"/></label><label>Công ty<input name="company" placeholder="Tên doanh nghiệp"/></label></div>{type==='TRANSPORT'&&<><div className="two-fields"><label>Điểm lấy hàng *<input name="pickup" required placeholder="Quận, tỉnh/thành"/></label><label>Điểm giao hàng *<input name="delivery" required placeholder="Quận, tỉnh/thành"/></label></div><div className="two-fields"><label>Mô tả hàng hóa *<input name="cargo" required placeholder="Loại hàng, quy cách"/></label><label>Khối lượng ước tính (kg)<input name="weight" type="number" min="0" placeholder="Ví dụ 1200"/></label></div></>}{type==='RENTAL'&&<><label>Loại xe cần thuê<input name="vehicle_type" required placeholder="Ví dụ: xe tải 2 tấn"/></label><div className="two-fields"><label>Thời gian nhận xe *<input name="start_at" type="datetime-local" required/></label><label>Thời gian trả xe *<input name="end_at" type="datetime-local" required/></label></div><label>Địa điểm nhận xe<input name="pickup" placeholder="Địa chỉ nhận xe"/></label></>}{type==='WAREHOUSE'&&<><div className="two-fields"><label>Địa điểm kho *<input name="warehouse_address" required placeholder="Khu vực mong muốn"/></label><label>Số lượng ước tính<input name="quantity" type="number" min="1" placeholder="Số kiện"/></label></div><label>Mô tả hàng hóa *<input name="cargo" required placeholder="Mặt hàng, cách đóng gói"/></label><label>Đơn vị hàng hóa<input name="unit" placeholder="KIEN, PALLET..."/></label></>}<label className="checkline"><input type="checkbox" name="ack" required/> Tôi đồng ý cho phép sử dụng thông tin để tư vấn dịch vụ.</label>{error&&<div className="inline-error">{error}</div>}<button className="btn btn-primary form-submit" disabled={busy}>{busy?'Đang gửi…':'Gửi yêu cầu'} <ArrowRight size={16}/></button></form>}</div>}
+function toIsoVn(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(s)) return s;
+  return s.length === 16 ? `${s}:00+07:00` : `${s}+07:00`;
+}
+
+function PublicRequest({ catalogs }) {
+  const [type, setType] = useState('TRANSPORT');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const vehicleTypes = catalogs?.vehicle_types || [];
+  const units = catalogs?.units || [];
+
+  const submit = async e => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    const d = new FormData(e.currentTarget);
+    const fullName = String(d.get('name') || '').trim();
+    const company = String(d.get('company') || '').trim();
+    const email = String(d.get('email') || '').trim();
+    const contact = {
+      name: company || fullName,
+      contact_name: fullName,
+      phone: String(d.get('phone') || '').trim(),
+      ...(email ? { email } : {}),
+      ...(company ? { company } : {}),
+    };
+    const service_data = type === 'TRANSPORT'
+      ? {
+          pickup_address: String(d.get('pickup') || '').trim(),
+          delivery_address: String(d.get('delivery') || '').trim(),
+          cargo_description: String(d.get('cargo') || '').trim(),
+          cargo_weight_kg: Number(d.get('weight') || 0),
+          planned_pickup_at: toIsoVn(d.get('planned_pickup_at')),
+          ...(d.get('committed_end') ? { committed_end: toIsoVn(d.get('committed_end')) } : {}),
+        }
+      : type === 'RENTAL'
+        ? {
+            vehicle_type: String(d.get('vehicle_type') || '').trim(),
+            min_capacity_kg: Number(d.get('min_capacity_kg') || 0),
+            requested_start: toIsoVn(d.get('start_at')),
+            requested_end: toIsoVn(d.get('end_at')),
+            purpose: String(d.get('purpose') || '').trim(),
+            ...(String(d.get('pickup') || '').trim() ? { pickup_address: String(d.get('pickup') || '').trim() } : {}),
+          }
+        : {
+            cargo_description: String(d.get('cargo') || '').trim(),
+            expected_in_at: toIsoVn(d.get('expected_in_at')),
+            expected_out_at: toIsoVn(d.get('expected_out_at')),
+            lines: [
+              {
+                item_code: String(d.get('item_code') || '').trim(),
+                item_name: String(d.get('item_name') || '').trim(),
+                unit_code: String(d.get('unit') || 'KIEN').trim().toUpperCase(),
+                expected_qty: Number(d.get('quantity') || 0),
+              },
+            ],
+          };
+    try {
+      const r = await api('/public/requests', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': key() },
+        body: { service_type: type, contact, service_data, data_use_acknowledged: d.get('ack') === 'on' },
+      });
+      setResult(r);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="form-shell">
+      <div className="form-aside">
+        <div className="aside-icon"><Headphones /></div>
+        <h3>Chúng tôi sẽ liên hệ bạn sớm.</h3>
+        <p>Chia sẻ nhu cầu, đội ngũ chuyên viên sẽ tư vấn giải pháp phù hợp.</p>
+        <div className="aside-meta">
+          <span><Clock3 size={15} /> Phản hồi trong giờ làm việc</span>
+          <span><ShieldCheck size={15} /> Thông tin được bảo mật</span>
+        </div>
+      </div>
+      {result ? (
+        <div className="form-content success-state">
+          <span className="success-ring"><BadgeCheck size={29} /></span>
+          <h2>Đã nhận yêu cầu!</h2>
+          <p>Mã yêu cầu <b>{result.request_code || result.code}</b></p>
+          {result.lookup_token && (
+            <div className="token-box">
+              <strong>Token tra cứu — chỉ hiển thị lần này</strong>
+              <code>{result.lookup_token}</code>
+              <small>Hãy lưu lại token để tra cứu tiến độ.</small>
+            </div>
+          )}
+          <button className="btn btn-primary" onClick={() => { setResult(null); window.scrollTo(0, 0); }}>Gửi yêu cầu khác</button>
+        </div>
+      ) : (
+        <form className="form-content" onSubmit={submit}>
+          <div className="form-head">
+            <h2>Thông tin yêu cầu</h2>
+            <p>Các trường có dấu * là bắt buộc.</p>
+          </div>
+          <label>
+            Loại dịch vụ
+            <select value={type} onChange={e => { setType(e.target.value); setError(''); }}>
+              <option value="TRANSPORT">Vận chuyển hàng hóa</option>
+              <option value="RENTAL">Thuê xe tải</option>
+              <option value="WAREHOUSE">Kho trung chuyển</option>
+            </select>
+          </label>
+          <div className="two-fields">
+            <label>Họ và tên *<input name="name" required placeholder="Nguyễn Văn An" /></label>
+            <label>Số điện thoại *<input name="phone" required type="tel" placeholder="090 123 4567" /></label>
+          </div>
+          <div className="two-fields">
+            <label>Email<input name="email" type="email" placeholder="ban@congty.vn" /></label>
+            <label>Công ty<input name="company" placeholder="Tên doanh nghiệp" /></label>
+          </div>
+          {type === 'TRANSPORT' && (
+            <>
+              <div className="two-fields">
+                <label>Điểm lấy hàng *<input name="pickup" required placeholder="Quận, tỉnh/thành" /></label>
+                <label>Điểm giao hàng *<input name="delivery" required placeholder="Quận, tỉnh/thành" /></label>
+              </div>
+              <div className="two-fields">
+                <label>Mô tả hàng hóa *<input name="cargo" required placeholder="Loại hàng, quy cách" /></label>
+                <label>Khối lượng ước tính (kg) *<input name="weight" type="number" min="1" step="any" required placeholder="Ví dụ 1200" /></label>
+              </div>
+              <div className="two-fields">
+                <label>Thời gian lấy hàng dự kiến *<input name="planned_pickup_at" type="datetime-local" required /></label>
+                <label>Thời gian giao cam kết (tùy chọn)<input name="committed_end" type="datetime-local" /></label>
+              </div>
+            </>
+          )}
+          {type === 'RENTAL' && (
+            <>
+              <div className="two-fields">
+                <label>
+                  Loại xe cần thuê *
+                  {vehicleTypes.length ? (
+                    <select name="vehicle_type" required>
+                      {vehicleTypes.map(v => (
+                        <option key={v.code} value={v.code}>
+                          {v.name}{v.default_capacity_kg ? ` (${v.default_capacity_kg} kg)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input name="vehicle_type" required placeholder="Ví dụ: TRUCK_5T" />
+                  )}
+                </label>
+                <label>Tải trọng tối thiểu (kg) *<input name="min_capacity_kg" type="number" min="1" step="1" required placeholder="Ví dụ 2000" /></label>
+              </div>
+              <div className="two-fields">
+                <label>Thời gian nhận xe *<input name="start_at" type="datetime-local" required /></label>
+                <label>Thời gian trả xe *<input name="end_at" type="datetime-local" required /></label>
+              </div>
+              <div className="two-fields">
+                <label>Mục đích thuê xe *<input name="purpose" required placeholder="Ví dụ: Giao hàng nội thành" /></label>
+                <label>Địa điểm nhận xe<input name="pickup" placeholder="Địa chỉ nhận xe (tùy chọn)" /></label>
+              </div>
+            </>
+          )}
+          {type === 'WAREHOUSE' && (
+            <>
+              <label>Mô tả hàng hóa gửi kho *<input name="cargo" required placeholder="Mặt hàng, cách đóng gói" /></label>
+              <div className="two-fields">
+                <label>Thời gian nhập kho dự kiến *<input name="expected_in_at" type="datetime-local" required /></label>
+                <label>Thời gian xuất kho dự kiến *<input name="expected_out_at" type="datetime-local" required /></label>
+              </div>
+              <div className="two-fields">
+                <label>Mã hàng *<input name="item_code" required defaultValue="ITEM-01" placeholder="Ví dụ: SKU-001" /></label>
+                <label>Tên mặt hàng *<input name="item_name" required placeholder="Ví dụ: Linh kiện điện tử" /></label>
+              </div>
+              <div className="two-fields">
+                <label>Số lượng dự kiến *<input name="quantity" type="number" min="1" step="1" required placeholder="Số kiện" /></label>
+                <label>
+                  Đơn vị hàng hóa *
+                  {units.length ? (
+                    <select name="unit" required>
+                      {units.map(u => (
+                        <option key={u.code} value={u.code}>{u.name} ({u.code})</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input name="unit" required defaultValue="KIEN" placeholder="KIEN, PALLET..." />
+                  )}
+                </label>
+              </div>
+            </>
+          )}
+          <label className="checkline"><input type="checkbox" name="ack" required /> Tôi đồng ý cho phép sử dụng thông tin để tư vấn dịch vụ.</label>
+          {error && <div className="inline-error">{error}</div>}
+          <button className="btn btn-primary form-submit" disabled={busy}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu'} <ArrowRight size={16} /></button>
+        </form>
+      )}
+    </div>
+  );
+}
 
 function Lookup() { const [result,setResult]=useState(null);const [error,setError]=useState('');const [loading,setLoading]=useState(false);const submit=async e=>{e.preventDefault();const d=new FormData(e.currentTarget);setLoading(true);setError('');try{setResult(await api('/public/lookup',{method:'POST',body:{request_code:d.get('code'),token:d.get('token')}}))}catch(err){setError(err.message);setResult(null)}finally{setLoading(false)}};return <div className="lookup-layout"><form className="lookup-form" onSubmit={submit}><h2>Tra cứu tiến độ</h2><p>Nhập mã yêu cầu và token được cung cấp khi gửi thông tin.</p><label>Mã yêu cầu hoặc mã đơn<input name="code" required placeholder="REQ-000001 hoặc ORD-000001"/></label><label>Token tra cứu<input name="token" required autoComplete="off" placeholder="Nhập token của bạn"/></label>{error&&<div className="inline-error">{error}</div>}<button className="btn btn-primary" disabled={loading}>{loading?'Đang tra cứu…':'Tra cứu đơn hàng'} <ArrowRight size={16}/></button></form>{result?<div className="lookup-result"><span className="eyebrow">KẾT QUẢ TRA CỨU</span><h2>{result.order_code || result.request_code || 'Yêu cầu của bạn'}</h2><p>Trạng thái: <b>{human(result.status || result.order_status)}</b></p><div className="public-milestones">{(result.milestones||result.timeline||[]).map((m,i)=><TrackStep key={m.code||i} icon={<Activity/>} title={m.label||m.name||m.status} text={m.at||m.occurred_at||''} done/>)}</div></div>:<div className="lookup-help"><div className="aside-icon"><CircleHelp/></div><h3>Bạn chưa có token?</h3><p>Token được hiển thị một lần sau khi gửi yêu cầu. Liên hệ nhân viên kinh doanh để được hỗ trợ cấp lại.</p></div>}</div>}
 
