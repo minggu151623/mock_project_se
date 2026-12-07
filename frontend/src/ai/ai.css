@@ -1,0 +1,64 @@
+/* Hộp gợi ý của trợ lý, nổi ở góc phải dưới màn hình. */
+.ai-dock { position: fixed; right: 24px; bottom: 24px; z-index: 60; width: min(360px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 48px)); display: flex; flex-direction: column; background: #fff; border: 1px solid #cfe6de; border-radius: 14px; box-shadow: 0 18px 48px #0b655926, 0 3px 10px #19332f14; color: var(--ink, #19332f); overflow: hidden; animation: ai-dock-in .18s ease-out; }
+.ai-dock.is-small { max-height: none; }
+@keyframes ai-dock-in { from { opacity: 0; transform: translateY(12px); } }
+.ai-dock-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; background: #f3faf7; border-bottom: 1px solid #e1efe9; }
+.ai-dock.is-small .ai-dock-head { border-bottom: 0; }
+.ai-dock-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.ai-assist-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px; background: var(--green, #0b6559); color: #fff; }
+.ai-dock-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: #4c6a64; }
+.ai-dock-icon:hover { background: #e1efe9; }
+.ai-dock-icon:focus-visible, .ai-dock-retry:focus-visible, .ai-dock-foot a:focus-visible { outline: 2px solid var(--green, #0b6559); outline-offset: 2px; }
+.ai-dock-body { flex: 1; overflow-y: auto; padding: 14px 16px 6px; font-size: 13px; }
+.ai-dock-wait { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; color: #4c6a64; }
+.ai-dock h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #4c6a64; font-weight: 700; }
+.ai-dock h3:first-child, .ai-assist-warn + h3 { margin-top: 0; }
+.ai-dock-note { margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted, #73827f); }
+.ai-dock-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid #edf3f0; font-size: 12px; }
+.ai-dock-foot a { display: inline-flex; align-items: center; gap: 3px; color: var(--green, #0b6559); font-weight: 600; text-decoration: none; }
+.ai-dock-foot a:hover { text-decoration: underline; }
+.ai-dock-retry { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid #cfe6de; border-radius: 8px; background: #fff; color: var(--green, #0b6559); font-size: 12px; font-weight: 600; }
+.ai-dock-retry:disabled { opacity: .5; cursor: default; }
+
+.ai-assist-error { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #fdecec; color: #8a1f1f; }
+.ai-assist-error.is-warn { background: #fff6e0; color: #7a5300; }
+.ai-assist-warn { padding: 9px 12px; border-radius: 8px; background: #fff6e0; color: #6b4a00; margin-bottom: 12px; }
+.ai-assist-warn ul { margin: 4px 0 0; padding-left: 18px; }
+.ai-assist-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.ai-assist-steps li strong { font-weight: 600; }
+.ai-assist-steps li small { display: block; color: var(--muted, #73827f); font-size: 12px; margin-top: 2px; }
+.ai-assist-steps li.is-blocking::marker { color: #b4541a; font-weight: 700; }
+.ai-assist-tag { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: #fde7d8; color: #9a3f0c; font-size: 11px; font-weight: 600; }
+.ai-assist-others { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ai-assist-roles { color: var(--muted, #73827f); font-size: 11px; }
+.ai-assist-muted { color: var(--muted, #73827f); margin: 0; }
+.ai-assist-summary { margin: 0 0 8px; line-height: 1.55; white-space: pre-line; }
+.ai-assist-notes { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.ai-assist-sources { margin: 0 0 8px; color: var(--muted, #73827f); font-size: 12px; }
+.ai-assist-sources span { font-weight: 600; }
+.ai-spin { animation: ai-spin 1s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-spin, .ai-dock { animation: none; } }
+@media (max-width: 600px) { .ai-dock { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 75vh; } }
+
+/* Nút mở hộp gợi ý: nhỏ trên dòng bảng, cỡ nút thường trên màn chi tiết. */
+.ai-row-btn { display: inline-flex; align-items: center; gap: 4px; margin: 0 6px; padding: 3px 9px; border: 1px solid #cfe6de; border-radius: 99px; background: #f3faf7; color: var(--green, #0b6559); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ai-row-btn:hover { background: #e5f4ef; }
+.ai-row-btn[aria-pressed="true"], .btn.ai-suggest-btn[aria-pressed="true"] { background: var(--green, #0b6559); border-color: var(--green, #0b6559); color: #fff; }
+.btn.ai-suggest-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--green, #0b6559); border-color: #cfe6de; background: #f3faf7; }
+
+.ai-inbox { display: grid; gap: 8px; margin: 16px 0 0; }
+.ai-inbox a { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 9px; background: #f6faf7; border: 1px solid #d4e0d7; color: #23533d; text-decoration: none; font-size: 12px; font-weight: 600; }
+.ai-inbox a:hover { background: #fff; }
+.ai-inbox b { min-width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: #d7e5db; font-size: 13px; }
+.ai-inbox a.has-count b { background: var(--green, #0b6559); color: #fff; }
+.ai-inbox span { flex: 1; }
+
+/* Căn cứ quy tắc, liên kết tới chỗ thao tác và cảnh báo dữ liệu cũ (OKA-04). */
+.ai-assist-steps li small.ai-rule { color: #4c6a64; }
+.ai-rule code { font-size: 11px; padding: 0 4px; border-radius: 4px; background: #eef5f2; }
+.ai-dock-go { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 2px; padding: 7px 12px; border: 0; border-radius: 8px; background: var(--green, #0b6559); color: #fff; font-size: 12px; font-weight: 600; }
+.ai-dock-go:hover { background: #09574d; }
+.ai-dock-go:focus-visible { outline: 2px solid var(--green, #0b6559); outline-offset: 2px; }
+.ai-dock-dim { opacity: .55; }
+.ops-actions.ai-flash { border-radius: 10px; box-shadow: 0 0 0 3px #0b655940; transition: box-shadow .2s; }
