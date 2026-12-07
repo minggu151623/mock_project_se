@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from . import api_analytics, api_demo, api_documents, api_intake, api_knowledge, api_platform, api_waa, demo, intake
-from .waa import change as waa_change, complaint as waa_complaint, incident as waa_incident, \\
+from .waa import change as waa_change, complaint as waa_complaint, incident as waa_incident, \
     reconcile as waa_reconcile, request_completion as waa_request
 
 from .knowledge import compare as knowledge_compare
