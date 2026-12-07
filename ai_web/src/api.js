@@ -14,27 +14,55 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, { method = 'GET', body, headers = {} } = {}) {
+// Cookie phiên dùng chung cho mọi tab. Tab này gửi kèm tên người đang hiển thị để dịch vụ AI từ chối
+// (409 SESSION_USER_CHANGED) nếu tab khác đã đăng nhập người khác, thay vì chạy dưới tên người mới.
+let expectedUser = null;
+const sessionListeners = new Set();
+
+export function setExpectedUser(username) {
+  expectedUser = username || null;
+}
+
+// App đăng ký để kiểm tra lại người dùng khi phiên đổi hoặc hết hạn.
+export function onSessionChanged(listener) {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+function aiHeaders(path, checkUser) {
+  return checkUser && expectedUser && path.startsWith('/ai') ? { 'X-AI-Expected-User': expectedUser } : {};
+}
+
+async function parse(path, response, notify) {
+  const isJson = (response.headers.get('content-type') || '').includes('application/json');
+  const data = isJson ? await response.json() : null;
+  if (!response.ok) {
+    const error = new ApiError(response.status, data?.error);
+    if (notify && path.startsWith('/ai') && (error.code === 'SESSION_USER_CHANGED' || response.status === 401)) {
+      sessionListeners.forEach(listener => listener(error));
+    }
+    throw error;
+  }
+  return data;
+}
+
+export async function request(path, { method = 'GET', body, headers = {}, checkUser = true } = {}) {
   const response = await fetch(path, {
     method,
     credentials: 'include',
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...aiHeaders(path, checkUser), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const isJson = (response.headers.get('content-type') || '').includes('application/json');
-  const data = isJson ? await response.json() : null;
-  if (!response.ok) throw new ApiError(response.status, data?.error);
-  return data;
+  return parse(path, response, checkUser);
 }
 
 export async function upload(path, file) {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(path, { method: 'POST', credentials: 'include', body: form });
-  const isJson = (response.headers.get('content-type') || '').includes('application/json');
-  const data = isJson ? await response.json() : null;
-  if (!response.ok) throw new ApiError(response.status, data?.error);
-  return data;
+  const response = await fetch(path, {
+    method: 'POST', credentials: 'include', headers: aiHeaders(path, true), body: form,
+  });
+  return parse(path, response, true);
 }
 
 export const core = {
@@ -43,7 +71,8 @@ export const core = {
 };
 
 export const ai = {
-  me: () => request('/ai/me'),
+  // Không gửi tên mong đợi: dùng để biết cookie hiện thuộc về ai.
+  me: () => request('/ai/me', { checkUser: false }),
   feedback: (code, body) => request(`/ai/results/${code}/feedback`, { method: 'POST', body }),
   action: code => request(`/ai/pending-actions/${code}`),
   confirm: code => request(`/ai/pending-actions/${code}/confirm`, { method: 'POST' }),

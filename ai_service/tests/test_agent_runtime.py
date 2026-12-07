@@ -206,3 +206,5 @@ def test_trace_api_hides_other_users(ai, login, ai_app, ai_conn, clock, user):
     assert ai.get(f"/ai/traces/{trace['code']}", headers=login("sal1")).status_code == 200
     assert ai.get(f"/ai/traces/{trace['code']}", headers=login("sal2")).status_code == 404
     assert ai.get(f"/ai/traces/{trace['code']}", headers=login("mgr1")).status_code == 200
+    # ADM không có quyền nghiệp vụ nên không đọc trace của người khác.
+    assert ai.get(f"/ai/traces/{trace['code']}", headers=login("adm1")).status_code == 404

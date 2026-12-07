@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ai, core } from './api.js';
+import { useEffect, useRef, useState } from 'react';
+import { ai, core, onSessionChanged, setExpectedUser } from './api.js';
 import AdminFeatures from './pages/AdminFeatures.jsx';
 import ChangeAnalysis from './pages/ChangeAnalysis.jsx';
 import ComplaintTriage from './pages/ComplaintTriage.jsx';
@@ -40,17 +40,65 @@ const PAGES = {
 export default function App() {
   const [me, setMe] = useState(undefined);
   const [page, setPage] = useState('home');
+  const [notice, setNotice] = useState(null);
+  const shownUser = useRef(null);
 
-  const load = () => ai.me().then(setMe, () => setMe(null));
+  const show = next => {
+    shownUser.current = next?.username || null;
+    setExpectedUser(shownUser.current);
+    setMe(next);
+  };
+  const load = () => ai.me().then(next => { setNotice(null); show(next); }, () => show(null));
+
+  // Tab khác có thể đã đăng xuất hoặc đăng nhập người khác (cookie dùng chung). Kiểm tra lại khi quay lại tab
+  // và khi dịch vụ AI báo phiên đã đổi; đổi người thì về Tổng quan và xóa dữ liệu đang nhập của người cũ.
+  const recheck = async () => {
+    const before = shownUser.current;
+    if (!before) return;
+    let next = null;
+    try { next = await ai.me(); } catch { next = null; }
+    if (shownUser.current !== before) return;
+    if (!next) {
+      setNotice('Phiên đăng nhập đã kết thúc (có thể do đăng xuất ở tab khác). Đăng nhập lại để tiếp tục.');
+      show(null);
+    } else if (next.username !== before) {
+      setNotice(`Trình duyệt đã đăng nhập tài khoản ${next.username} ở tab khác. Màn hình đã chuyển sang tài khoản này; `
+        + `chưa có thao tác nào được gửi dưới tên ${next.username} từ tab này.`);
+      setPage('home');
+      show(next);
+    } else {
+      show(next);
+    }
+  };
+
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') recheck(); };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', onVisible);
+    const off = onSessionChanged(recheck);
+    return () => {
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', onVisible);
+      off();
+    };
+  }, []);
+
+  const banner = notice && (
+    <div className="notice notice-warn session-notice" role="alert">
+      <strong>{notice}</strong>
+      <button className="btn ghost small" onClick={() => setNotice(null)}>Đã hiểu</button>
+    </div>
+  );
 
   if (me === undefined) return <p className="center muted">Đang tải…</p>;
-  if (me === null) return <Login onLogin={load} />;
+  if (me === null) return <>{banner}<Login onLogin={load} /></>;
 
   const logout = async () => {
-    try { await core.logout(); } finally { setMe(null); }
+    try { await core.logout(); } finally { setNotice(null); show(null); }
   };
-  const current = PAGES[page];
+  // Trang chỉ hiện khi vai trò hiện tại còn tính năng đó (vai trò có thể vừa đổi).
+  const current = me.features.some(f => f.name === page) ? PAGES[page] : null;
   const isAdmin = me.roles.includes('ADM');
   const canReadUsage = isAdmin || me.roles.includes('MGR');
 
@@ -76,10 +124,11 @@ export default function App() {
         </div>
       </aside>
       <main className="content">
+        {banner}
         {page === 'home' && <Home me={me} onOpen={setPage} />}
         {page === 'admin' && isAdmin && <AdminFeatures />}
         {page === 'quality' && canReadUsage && <QualityReport />}
-        {current && <current.Component me={me} />}
+        {current && <current.Component key={me.username} me={me} />}
       </main>
     </div>
   );
