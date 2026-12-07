@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from .auth import AIUser
 from .core_client import CoreClient, check_write
 from .db import next_code, write_tx
-from .errors import AIError, Conflict, CoreError, CoreUnavailable, Forbidden, NotFound, Unauthorized
+from .errors import AIError, Conflict, CoreError, CoreUnavailable, NotFound, Unauthorized
 from .store import dumps, loads
 from .timeutil import from_db, to_db
 
@@ -106,10 +106,9 @@ _STATE_MESSAGES = {
 
 def _load_for(conn, code: str, user: AIUser):
     row = conn.execute("SELECT * FROM pending_actions WHERE code = ?", (code,)).fetchone()
-    if row is None:
+    # Không phải người được giao xác nhận thì trả 404 như GET, không để lộ đề xuất có tồn tại.
+    if row is None or row["approver"] != user.username:
         raise NotFound("Không có đề xuất thao tác này.", details={"code": code})
-    if row["approver"] != user.username:
-        raise Forbidden("Bạn không phải người được giao xác nhận đề xuất này.")
     return row
 
 

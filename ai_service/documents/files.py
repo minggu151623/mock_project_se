@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..db import next_code, write_tx
+from ..auth import CROSS_USER_READERS
 from ..errors import NotFound, ValidationFailed
 from ..timeutil import to_db
 
@@ -84,7 +85,7 @@ def save(conn: sqlite3.Connection, files_dir: str, *, filename: str, data: bytes
 
 def get(conn: sqlite3.Connection, code: str, *, username: str, roles: frozenset[str] = frozenset()) -> dict:
     row = conn.execute("SELECT * FROM idp_documents WHERE code=?", (code,)).fetchone()
-    if row is None or (row["uploaded_by"] != username and not (roles & {"MGR", "ADM"})):
+    if row is None or (row["uploaded_by"] != username and not (roles & CROSS_USER_READERS)):
         raise NotFound("Không tìm thấy chứng từ AI.", details={"code": code})
     return {"code": row["code"], "uploaded_by": row["uploaded_by"], "original_name": row["original_name"],
             "content_type": row["content_type"], "size_bytes": row["size_bytes"], "sha256": row["sha256"],

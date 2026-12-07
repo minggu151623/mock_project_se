@@ -57,9 +57,12 @@ def test_confirm_writes_to_core_once(ai, login, make_request, core_http):
 def test_other_user_cannot_confirm_or_see_action(ai, login, make_request):
     req = make_request()
     action = _summary(ai, login, req["code"]).json()["pending_action"]
+    # Người không được giao nhận 404 như mã không tồn tại, không biết đề xuất có thật hay không.
     r = ai.post(f"/ai/pending-actions/{action['code']}/confirm", headers=login("sal2"))
-    assert r.status_code == 403
+    assert r.status_code == 404
+    assert ai.post(f"/ai/pending-actions/{action['code']}/reject", headers=login("sal2")).status_code == 404
     assert ai.get(f"/ai/pending-actions/{action['code']}", headers=login("sal2")).status_code == 404
+    assert ai.get(f"/ai/pending-actions/{action['code']}", headers=login("sal1")).json()["status"] == "PENDING"
 
 
 def test_stale_version_is_rejected_by_core(ai, login, make_request, core_http):

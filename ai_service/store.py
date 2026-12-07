@@ -172,10 +172,9 @@ def add_feedback(conn, code: str, *, decision: str, result_version: int, correct
         raise ValidationFailed("Chỉ gửi bản đã sửa khi chọn Sửa.", details={"field": "corrected"})
     with write_tx(conn):
         row = conn.execute("SELECT * FROM ai_results WHERE code = ?", (code,)).fetchone()
-        if row is None:
+        # Người không phải chủ nhận cùng lỗi như mã không tồn tại, để không đoán được mã nào có thật.
+        if row is None or row["username"] != username:
             raise NotFound("Không có kết quả AI này.", details={"code": code})
-        if row["username"] != username:
-            raise Conflict("Chỉ người tạo kết quả mới gửi feedback cho kết quả này.", code="NOT_RESULT_OWNER")
         corrected_json = dumps(corrected) if corrected is not None else None
         duplicate = conn.execute(
             "SELECT 1 FROM ai_feedback WHERE result_code=? AND result_version=? AND decision=? "
