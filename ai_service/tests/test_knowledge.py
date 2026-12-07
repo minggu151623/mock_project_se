@@ -429,6 +429,48 @@ def test_oka04_trip_rental_lot_and_order_workflows(ai, core_http, login, extra_u
     assert any("PN-" in s["step"] for s in r_lot.json()["checklist"])
 
 
+def test_oka04_checklist_only_shows_permitted_steps_and_follows_br15(ai, core_http, login, extra_users):
+    """SRS OKA-04: chỉ hiện bước người dùng có quyền; bước hủy đơn khớp WAA-04 (BR-15)."""
+    from ai_service.waa.change import cancel_eligibility
+
+    trn = _confirm_order(
+        core_http, login, "TRANSPORT",
+        {
+            "pickup_address": "Cát Lái", "delivery_address": "Thủ Đức",
+            "cargo_description": "Thiết bị", "cargo_weight_kg": 800,
+            "planned_pickup_at": "2026-12-05T08:00:00+07:00",
+        },
+        phone_suffix="7",
+    )
+    order_code = trn["order"]["code"]
+
+    # SAL không hủy được đơn: bước hủy nằm ở nhóm "cần người khác", không nằm trong checklist.
+    sal = ai.post("/ai/knowledge/context", headers=login("sal1"), json={"record_code": order_code}).json()
+    assert sal["checklist"] and all(s["can_current_user_execute"] for s in sal["checklist"])
+    assert not any("Hủy đơn" in s["step"] for s in sal["checklist"])
+    assert any("Hủy đơn" in s["step"] and s["allowed_roles"] == ["MGR"] for s in sal["other_role_steps"])
+
+    # MGR: đơn chưa thu tiền, chưa vận hành -> hủy được, giống kết luận của WAA-04.
+    mgr = ai.post("/ai/knowledge/context", headers=login("mgr1"), json={"record_code": order_code}).json()
+    detail = core_http.get(f"/api/sales/orders/{order_code}", headers=login("mgr1")).json()
+    assert cancel_eligibility(detail)["can_cancel"] is True
+    assert any("Hủy đơn" in s["step"] for s in mgr["checklist"])
+
+    # Có khoản thu hiệu lực -> BR-15 chặn hủy: không còn bước hủy ở bất kỳ nhóm nào, nêu lý do và rule.
+    pay = core_http.post(
+        f"/api/sales/orders/{order_code}/payments", headers={**login("fin1"), "Idempotency-Key": "oka04-br15"},
+        json={"amount_vnd": 100_000, "occurred_at": "2026-12-01T09:00:00+07:00", "method": "CASH"},
+    )
+    assert pay.status_code == 201, pay.text
+    detail = core_http.get(f"/api/sales/orders/{order_code}", headers=login("mgr1")).json()
+    assert cancel_eligibility(detail)["can_cancel"] is False
+    for user in ("mgr1", "sal1"):
+        body = ai.post("/ai/knowledge/context", headers=login(user), json={"record_code": order_code}).json()
+        steps = body["checklist"] + body["other_role_steps"]
+        assert not any("Hủy đơn" in s["step"] for s in steps), user
+        assert any(w.startswith("Không hủy được") and "BR-15" in w for w in body["blocking_warnings"]), user
+
+
 # ---------- 6. OKA-03: So sánh phiên bản tài liệu & phân quyền ----------
 
 

@@ -126,6 +126,24 @@ def _step(
     }
 
 
+def cancel_check(order: dict[str, Any]) -> dict[str, Any]:
+    """Kết luận hủy đơn của WAA-04 (`waa.change.cancel_eligibility`). Import trễ để tránh vòng import."""
+    from ..waa.change import cancel_eligibility
+
+    return cancel_eligibility(order)
+
+
+def split_by_permission(steps: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """SRS OKA-04: checklist chỉ gồm bước người dùng có quyền; bước của vai trò khác tách thành nhóm riêng."""
+    mine = [s for s in steps if s["can_current_user_execute"]]
+    others = [
+        {"step": s["step"], "allowed_roles": s["allowed_roles"], "blocking": s["blocking"],
+         "rule_ref": s["rule_ref"]}
+        for s in steps if not s["can_current_user_execute"]
+    ]
+    return mine, others
+
+
 def build_deterministic_checklist(
     record_type: str,
     record: dict[str, Any],
@@ -216,12 +234,18 @@ def build_deterministic_checklist(
                 allowed_roles=["SAL", "DSP", "WHS"], user_roles=user_roles, rule_ref="POL-SAL-002#1.1",
                 detail="Bắt buộc có số tiền nguyên dương, lý do và ít nhất một tệp/mã bằng chứng.",
             ))
-            if status == "CONFIRMED":
+            # BR-15: dùng chung ma trận hủy với WAA-04 để hai tính năng luôn cùng kết luận.
+            cancel = cancel_check(record)
+            if cancel["can_cancel"]:
                 steps.append(_step(
-                    "Hủy đơn (nếu đủ điều kiện BR-15: chưa thực hiện vận hành và chưa phát sinh thanh toán ròng)",
-                    allowed_roles=["MGR"], user_roles=user_roles, rule_ref="POL-SAL-002#2.1",
+                    "Hủy đơn (đủ điều kiện BR-15: chưa thực hiện vận hành và chưa phát sinh thanh toán ròng)",
+                    allowed_roles=[cancel["approver_role"]], user_roles=user_roles, rule_ref="POL-SAL-002#2.1",
                     detail="Hủy đơn hợp lệ sẽ tự giải phóng lịch giữ xe/tài xế.",
                 ))
+            else:
+                why = "; ".join(cancel["reasons"]) or cancel["decision_label"]
+                rules = ", ".join(cancel["rules"])
+                warnings.append(f"Không hủy được bằng thao tác chuẩn: {why}" + (f" (xem {rules})." if rules else "."))
         if remaining > 0 and status != "CANCELLED":
             steps.append(_step(
                 "Ghi nhận thanh toán (CASH / BANK_TRANSFER) hoặc cập nhật hạn thanh toán",
@@ -409,7 +433,14 @@ def fake_handler(call: ProviderCall) -> dict[str, Any]:
     chunks = json.loads(call.untrusted.get("policy_chunks") or "[]")
     steps = ctx.get("checklist") or []
     warnings = ctx.get("blocking_warnings") or []
-    first_step = steps[0]["step"] if steps else "Không còn bước thao tác chuyển trạng thái nào."
+    others = ctx.get("other_role_steps") or []
+    if steps:
+        first_step = steps[0]["step"]
+    elif others:
+        first_step = (f"vai trò của bạn không có bước nào; bước kế tiếp cần "
+                      f"{', '.join(others[0]['allowed_roles'])} thực hiện ({others[0]['step']}).")
+    else:
+        first_step = "Không còn bước thao tác chuyển trạng thái nào."
     summary = (
         f"Hồ sơ {ctx.get('record_code')} ({ctx.get('record_type')}) hiện đang ở trạng thái "
         f"{ctx.get('status')} (phiên bản {ctx.get('version')}). Bước ưu tiên tiếp theo: {first_step}"
@@ -463,9 +494,10 @@ def assist_record_context(
         )
 
     # 2) Tính checklist bước hợp lệ và cảnh báo chặn bằng code Python (không để LLM đoán)
-    checklist, blocking_warnings, base_policy_query = build_deterministic_checklist(
+    all_steps, blocking_warnings, base_policy_query = build_deterministic_checklist(
         rtype, record, user_roles=user.roles, extra=extra
     )
+    checklist, other_role_steps = split_by_permission(all_steps)
 
     # 3) Truy xuất tài liệu SOP/POL/TPL ACTIVE thuộc quyền vai trò người dùng
     index_version, index_data = get_active_index(conn, settings, core=core, token=user.token, now=now)
@@ -493,6 +525,7 @@ def assist_record_context(
         "late_minutes": record.get("late_minutes"),
         "open_incidents": record.get("open_incidents"),
         "checklist": checklist,
+        "other_role_steps": other_role_steps,
         "blocking_warnings": blocking_warnings,
     }
     # Đưa phần ghi chú tự do (có thể chứa prompt injection hoặc PII) tách riêng trong untrusted
@@ -563,6 +596,7 @@ def assist_record_context(
         "guidance_summary": guidance_summary,
         "operational_notes": op_notes,
         "checklist": checklist,
+        "other_role_steps": other_role_steps,
         "blocking_warnings": blocking_warnings,
         "citations": verified,
     }
@@ -587,6 +621,7 @@ def assist_record_context(
             "version": live_version,
         },
         "checklist": checklist,
+        "other_role_steps": other_role_steps,
         "blocking_warnings": blocking_warnings,
         "citations": verified,
         "index_version": index_version,

@@ -63,3 +63,15 @@ WAA-01 có feature riêng (`waa01_request_completion`), nên kết quả và s�
 
 **Quang cần làm:** review phần `intake.py` đã merge ở PR #15. Không có việc bắt buộc nào khác do thay đổi này.
 
+## Cập nhật 07/12/2026: bộ nghiệm thu dự thảo
+
+Đã thêm vào `main`:
+- `ai_eval/ai1/sri_acceptance.jsonl`: 100 yêu cầu có nhãn (loại dịch vụ, ý định, từng trường, liên hệ, trường thiếu), trong đó 63 case thiếu trường cho SRI-05. Sinh bằng `ai_eval/ai1/generate_acceptance.py`, seed cố định;
+- `ai_eval/ai1/eval_acceptance.py`: chấm đúng chuỗi `call_model` → `validate_output` → `prepare_review` theo chỉ số SRS: SRI-01 (giá trị định danh/số lượng sai, giữ đủ con số), SRI-03 (Macro F1, confusion matrix), SRI-04 (F1 từng trường), SRI-05 (độ phủ câu hỏi, câu hứa hẹn);
+- test `ai_eval/tests/test_ai1_acceptance.py`.
+
+Chấm với Gemini thật (`gemini-3.5-flash-lite`, 07/12/2026) phát hiện lỗi chỉ lộ ra khi gọi model thật: prompt v3 không nêu tên trường chuẩn nên Gemini tự đặt khóa (`pickup_time`, `weight`, `delivery_destination`) và trả giá trị chưa chuẩn hóa ("khoảng 800kg"), rule loại gần hết trường. Đã sửa prompt trong `intake.py` (lên `ai1-intake-v4`): liệt kê tên trường lấy từ `SERVICE_FIELDS`, định dạng ISO 8601 +07:00, số kg, không suy dữ liệu. Phần sửa chỉ nằm ở chuỗi prompt và hằng số đầu file, không trùng vùng nhánh AI1 đã sửa.
+
+Kết quả prompt v4 với Gemini: SRI-01 không có giá trị sai, giữ đủ con số; SRI-03 Macro F1 1,00; SRI-04 F1 điện thoại 1,00, ngày giờ 0,995, khối lượng 1,00; SRI-05 câu hỏi hứa hẹn 0. **SRI-05 độ phủ câu hỏi 92–93%, chưa đạt 95%**: model vẫn tự suy `min_capacity_kg` từ tên loại xe (nên thêm rule chặn trong `validate_output`), và vài nhãn của bộ dự thảo cần SAL chốt (chi tiết trong `ai_eval/ai1/README.md`).
+
+SRI-02: Quang đã làm trên nhánh `AI1` (commit `45ba590`), chưa mở PR vào `main`.
