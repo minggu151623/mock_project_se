@@ -11,7 +11,7 @@ from pydantic import Field
 from . import jobs, pending, store
 from .agent.runtime import get_trace
 from .api_common import Body, CodeText, CommentText, ReasonText, get_conn, now_of, role_dependency, user_dep
-from .auth import AIUser
+from .auth import CROSS_USER_READERS, AIUser
 from .errors import NotFound
 
 router = APIRouter(prefix="/ai")
@@ -103,7 +103,7 @@ class FeedbackIn(Body):
 
 def _own_result(conn, code: str, user: AIUser) -> dict:
     result = store.get_result(conn, code)
-    if result["username"] != user.username and not (user.roles & {"MGR", "ADM"}):
+    if result["username"] != user.username and not (user.roles & CROSS_USER_READERS):
         raise NotFound("Không có kết quả AI này.", details={"code": code})
     return result
 
@@ -154,13 +154,13 @@ def reject_action(code: CodeText, request: Request, user: AIUser = Depends(user_
 
 @router.get("/traces/{code}")
 def trace(code: CodeText, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
-    owner = None if user.roles & {"MGR", "ADM"} else user.username
+    owner = None if user.roles & CROSS_USER_READERS else user.username
     return get_trace(conn, code, username=owner)
 
 
 @router.get("/jobs/{code}")
 def job(code: CodeText, user: AIUser = Depends(user_dep), conn=Depends(get_conn)):
     item = jobs.get(conn, code)
-    if item["created_by"] != user.username and not (user.roles & {"MGR", "ADM"}):
+    if item["created_by"] != user.username and not (user.roles & CROSS_USER_READERS):
         raise NotFound("Không có job này.", details={"code": code})
     return item
