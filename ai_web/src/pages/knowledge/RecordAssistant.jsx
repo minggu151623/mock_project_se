@@ -1,3 +1,4 @@
+import { linkedRecord } from '../../workspace/recordContext';
 // OKA-04: Trợ lý theo ngữ cảnh hồ sơ (REQ/ORD/TRP/RNT/LOT) — checklist bước hợp lệ + phát hiện lệch version.
 import { useState } from 'react';
 import { ai } from '../../api.js';
@@ -11,7 +12,7 @@ const LABELS = {
 };
 
 export default function RecordAssistant() {
-  const [recordCode, setRecordCode] = useState('');
+  const [recordCode, setRecordCode] = useState(() => linkedRecord('(ORD|REQ|TRP|RNT|LOT)'));
   const [expectedVersion, setExpectedVersion] = useState('');
   const [question, setQuestion] = useState('');
   const [data, setData] = useState(null);
@@ -49,7 +50,7 @@ export default function RecordAssistant() {
 
   return (
     <div>
-      <h1>Trợ lý theo ngữ cảnh hồ sơ (OKA-04)</h1>
+      <h1>Trợ lý theo hồ sơ</h1>
       <p className="muted">
         Đọc trạng thái và phiên bản trực tiếp từ phần mềm lõi bằng quyền tài khoản của bạn, tính checklist bước hợp lệ
         bằng quy tắc hệ thống và gắn trích dẫn SOP/POL tương ứng.

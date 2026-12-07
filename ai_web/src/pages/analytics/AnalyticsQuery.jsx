@@ -81,17 +81,13 @@ export default function AnalyticsQuery() {
                  placeholder={example} minLength={5} maxLength={500} required />
         </label>
         {metrics.length > 0 && (
-          <div className="field">
-            <span className="label">Chỉ số bạn hỏi được</span>
-            <div className="toolbar">
-              {metrics.map(m => (
-                <button key={m.metric} type="button" className="btn ghost small"
-                        disabled={busy} title={m.definition} onClick={() => chooseMetric(m)}>
-                  {m.title}{m.period ? ' (theo kỳ)' : ''}
-                </button>
-              ))}
-            </div>
-          </div>
+          <label className="field">
+            <span className="label">Chọn chỉ số để hỏi</span>
+            <select value={chosen?.metric || ''} disabled={busy} onChange={event => {
+              const metric = metrics.find(item => item.metric === event.target.value);
+              if (metric) chooseMetric(metric); else setChosen(null);
+            }}><option value="">Chọn chỉ số trong quyền của bạn</option>{metrics.map(metric => <option key={metric.metric} value={metric.metric}>{metric.title}{metric.period ? ' (theo kỳ)' : ''}</option>)}</select>
+          </label>
         )}
         {catalogError && <p className="muted">Chưa tải được danh sách chỉ số. Bạn vẫn có thể nhập câu hỏi để tra cứu.</p>}
         {chosen && <p><strong>{chosen.title}:</strong> {chosen.definition} {chosen.time_scope}

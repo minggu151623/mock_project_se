@@ -177,3 +177,4 @@ select { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; b
   .form-grid, .row2, .kv { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
+.session-notice { margin-bottom: 16px; }

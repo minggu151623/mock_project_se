@@ -60,7 +60,7 @@ export default function DocCompare() {
 
   return (
     <div>
-      <h1>So sánh phiên bản tài liệu (OKA-03)</h1>
+      <h1>So sánh phiên bản tài liệu</h1>
       <p className="muted">
         Chỉ hiển thị các tài liệu có từ hai phiên bản trở lên nằm trong phạm vi quyền đọc của vai trò bạn.
       </p>

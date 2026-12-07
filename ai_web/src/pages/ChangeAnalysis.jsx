@@ -1,3 +1,4 @@
+import { linkedRecord } from '../workspace/recordContext';
 // WAA-04: phân tích đề nghị thay đổi. Kết luận và số liệu do rule tính; người có quyền quyết định.
 import { useState } from 'react';
 import { ai } from '../api.js';
@@ -15,7 +16,7 @@ const money = v => (v == null ? '—' : `${Number(v).toLocaleString('vi-VN')} đ
 const time = v => (v ? new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—');
 
 export default function ChangeAnalysis() {
-  const [form, setForm] = useState({ order_code: '', change_type: '', description: '', new_start: '', new_end: '' });
+  const [form, setForm] = useState({ order_code: linkedRecord('ORD'), change_type: '', description: '', new_start: '', new_end: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
