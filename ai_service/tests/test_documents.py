@@ -388,3 +388,83 @@ def test_document_retry_limit_and_pipeline_version_rerun(ai_conn, clock):
 def test_file_size_limit_is_applied_before_storing():
     with pytest.raises(ValidationFailed):
         files.validate_file("large.png", PNG + b"x" * files.MAX_BYTES)
+
+
+# ---------- AI-NFR-03: tài liệu dài chạy nền, hiện trạng thái, không tạo lần chạy trùng ----------
+
+LONG_PDF = b"%PDF-1.7\n" + b"0" * 1_000_100
+
+
+def _upload_long_pdf(ai, login):
+    response = ai.post("/ai/documents/upload", headers=login("sal1"),
+                       files={"file": ("bo-chung-tu.pdf", LONG_PDF, "application/pdf")})
+    assert response.status_code == 201, response.text
+    return response.json()["code"]
+
+
+def test_long_pdf_runs_in_background_and_reports_status(ai, ai_app, login, provider):
+    queued = []
+    ai_app.state.idp_background_runner = queued.append  # giữ việc lại để kiểm trạng thái RUNNING
+    code = _upload_long_pdf(ai, login)
+    headers = analysis_headers(login, "ai3-background-key-0001")
+
+    started = ai.post("/ai/documents/analyze", headers=headers, json={"document_code": code})
+    assert started.status_code == 202, started.text
+    run = started.json()["run"]
+    assert started.json()["background"] is True and run["status"] == "RUNNING"
+    status_path = started.json()["status_path"]
+    assert ai.get(status_path, headers=login("sal1")).json()["run"]["status"] == "RUNNING"
+
+    # Gửi lại cùng khóa hoặc khóa khác khi đang chạy: không tạo lần chạy thứ hai.
+    again = ai.post("/ai/documents/analyze", headers=headers, json={"document_code": code})
+    assert again.status_code == 202 and again.json()["run"]["code"] == run["code"]
+    other = ai.post("/ai/documents/analyze", headers=analysis_headers(login, "ai3-background-key-0002"),
+                    json={"document_code": code})
+    assert other.status_code == 409 and other.json()["error"]["code"] == "IDP_RUN_IN_PROGRESS"
+    assert len(queued) == 1
+
+    queued.pop()()  # chạy việc nền
+    done = ai.get(status_path, headers=login("sal1")).json()
+    assert done["run"]["status"] == "SUCCEEDED" and done["result"]["code"] == done["run"]["result_code"]
+    assert done["extraction"] == done["result"]["output"]
+    # Người khác không xem được lần chạy của mình.
+    assert ai.get(status_path, headers=login("sal2")).status_code == 404
+
+
+def test_background_failure_is_recorded_on_run(ai, ai_app, login, provider):
+    queued = []
+    ai_app.state.idp_background_runner = queued.append
+    code = _upload_long_pdf(ai, login)
+
+    def boom(call):
+        raise RuntimeError("model down")
+
+    provider.on(AI3_DOCUMENT_PROCESSING.name, boom)
+    started = ai.post("/ai/documents/analyze", headers=analysis_headers(login, "ai3-background-key-0003"),
+                      json={"document_code": code})
+    assert started.status_code == 202
+    queued.pop()()
+    run = ai.get(started.json()["status_path"], headers=login("sal1")).json()["run"]
+    assert run["status"] == "FAILED" and run["error_code"]
+
+
+def test_small_document_still_runs_synchronously_and_mode_can_be_forced(ai, ai_app, login, provider):
+    ai_app.state.idp_background_runner = lambda task: task()
+    small = ai.post("/ai/documents/upload", headers=login("sal1"),
+                    files={"file": ("proof.pdf", PDF, "application/pdf")}).json()["code"]
+    sync = ai.post("/ai/documents/analyze", headers=analysis_headers(login, "ai3-background-key-0004"),
+                   json={"document_code": small})
+    assert sync.status_code == 200 and sync.json()["run"]["status"] == "SUCCEEDED"
+    forced = ai.post("/ai/documents/analyze", headers=analysis_headers(login, "ai3-background-key-0005"),
+                     json={"document_code": small, "run_mode": "background", "incident_description": "Kiểm lại"})
+    assert forced.status_code == 202
+    assert ai.get(forced.json()["status_path"], headers=login("sal1")).json()["run"]["status"] == "SUCCEEDED"
+
+
+def test_env_example_templates_are_valid(monkeypatch):
+    """Template mẫu trong ai_service/.env.example phải đọc được, để người chạy demo chép dùng ngay."""
+    line = next(line for line in (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+                .splitlines() if line.startswith("AI_IDP_TEMPLATES_JSON="))
+    monkeypatch.setenv("AI_IDP_TEMPLATES_JSON", line.split("=", 1)[1])
+    active = idp_config.active_templates_by_type(date(2026, 12, 2))
+    assert {"DELIVERY_PROOF", "INVOICE", "WAREHOUSE_RECEIPT"} <= set(active)

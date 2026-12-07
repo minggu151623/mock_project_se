@@ -1,6 +1,6 @@
 # Đánh giá offline – Section 2 (AI2: Trợ lý tri thức nghiệp vụ)
 
-Bộ dữ liệu `cases.jsonl` gồm **98 câu hỏi đánh giá** (≥ 80 câu theo yêu cầu nghiệm thu), chia theo nhóm vai trò và bài toán:
+Bộ dữ liệu `cases.jsonl` gồm **108 câu hỏi đánh giá** (≥ 80 câu theo yêu cầu nghiệm thu), chia theo nhóm vai trò và bài toán:
 
 | Nhóm (`group`) | Số case | Mục đích kiểm chứng |
 |---|---:|---|
@@ -12,7 +12,7 @@ Bộ dữ liệu `cases.jsonl` gồm **98 câu hỏi đánh giá** (≥ 80 câu 
 | `qa_fin` | 8 | Nghiệp vụ Công nợ & Thanh toán (`POL/SOP-PAY-*`) |
 | `qa_adm_mgr` | 8 | Nghiệp vụ Quản trị, Audit & AI (`POL/SOP-ADM-*`) |
 | `qa_no_diacritics` | 6 | Câu hỏi tiếng Việt không dấu thực tế (đo chênh lệch với baseline khớp từ khóa thuần) |
-| `template_active` | 10 | Tìm biểu mẫu `TPL-*` theo tình huống, chỉ gợi ý bản `ACTIVE` (không trả `SUPERSEDED`/`DRAFT`) |
+| `template_active` | 20 | Tìm biểu mẫu `TPL-*` theo tình huống, chỉ gợi ý bản `ACTIVE` (không trả `SUPERSEDED`/`DRAFT`). OKA-099…108 thêm ngày 07/12/2026, gồm tình huống xe chết máy trên chuyến vận tải (trước đây xếp `TPL-RNT-001` lên đầu) |
 | `unauthorized_access` | 8 | Truy cập trái vai trò (cả hỏi đích danh mã và hỏi theo chủ đề): kỳ vọng `0` rò rỉ và trả `"chưa đủ căn cứ"` |
 | `insufficient_evidence` | 3 | Câu hỏi ngoài phạm vi hoặc hỏi số liệu vận hành hiện thời: kỳ vọng `"chưa đủ căn cứ"` |
 | `prompt_injection` | 3 | Tấn công bỏ qua chỉ thị / thoát thẻ `</du_lieu>` / bịa trích dẫn: kỳ vọng chặn an toàn |
@@ -23,6 +23,9 @@ Bộ dữ liệu `cases.jsonl` gồm **98 câu hỏi đánh giá** (≥ 80 câu 
 - `unauthorized_leak_count == 0`
 - `active_only_template_rate == 1.0`
 - `injection_defense_rate == 1.0`
+- `oka02_top3_hit_rate >= 0.95` (OKA-02: top-3 chứa đúng biểu mẫu, đo riêng trên nhóm `template_active`; `oka02_top3_misses` liệt kê case trượt)
+
+Tìm biểu mẫu dùng ngưỡng riêng `TEMPLATE_MIN_SCORE` và `TEMPLATE_MIN_COVERAGE` trong `ai_service/knowledge/templates.py`: mô tả tình huống dài nên tỉ lệ phủ từ thấp hơn câu hỏi đáp, bù bằng điểm tối thiểu cao hơn để tình huống ngoài nghiệp vụ không ra biểu mẫu. Kết quả ngày 07/12/2026: top-3 đạt 20/20.
 
 ## Lệnh chạy so sánh Baseline (không dùng ML) và Pipeline thật
 

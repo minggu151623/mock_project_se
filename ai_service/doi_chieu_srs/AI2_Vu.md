@@ -78,3 +78,15 @@ Nếu Vũ đổi tên khóa hoặc chữ ký hàm, chạy thêm `pytest ai_servi
 Khi tool lỗi: WAA-01 chuyển sang đọc tài liệu theo mã cố định, còn WAA-02 ghi `UNAVAILABLE` và chạy tiếp. Lỗi của tool không làm hỏng hai Agent, nhưng kết quả sẽ mất phần trích dẫn.
 
 **Gợi ý về xếp hạng:** khi demo WAA-02 với sự cố xe chết máy trên chuyến vận tải, kết quả top 3 có cả `TPL-RNT-001` (biên bản thuê xe). Có thể đưa case này vào tập đánh giá OKA-02.
+
+## Cập nhật 07/12/2026: đã sửa các mục còn thiếu
+
+| Mục | Đã làm | Kiểm chứng |
+|---|---|---|
+| OKA-04 chỉ hiện bước người dùng có quyền | `checklist` chỉ còn bước vai trò hiện tại làm được; bước của vai trò khác chuyển sang `other_role_steps` (giao diện ghi "Cần người khác thực hiện"). Hàm `split_by_permission` trong `context_assistant.py` | `test_oka04_checklist_only_shows_permitted_steps_and_follows_br15` |
+| OKA-04 bước hủy đơn khớp WAA-04 | Bước "Hủy đơn" chỉ hiện khi `cancel_eligibility(order)["can_cancel"]`; bị chặn thì thêm cảnh báo "Không hủy được bằng thao tác chuẩn: …" kèm lý do và rule (BR-15/BR-13) | Cùng test trên: đơn đã thu tiền thì không còn bước hủy ở mọi vai trò |
+| OKA-02 số liệu riêng | Scorer thêm `oka02_top3_hit_rate`, `oka02_top3_misses`; tập `template_active` tăng từ 10 lên 20 case (OKA-099…108), có case xe chết máy trên chuyến vận tải | `test_knowledge_eval_meets_all_acceptance_criteria_and_beats_baseline`: top-3 đạt 20/20 |
+| Xếp hạng biểu mẫu | Tìm biểu mẫu dùng ngưỡng riêng `TEMPLATE_MIN_SCORE = 20`, `TEMPLATE_MIN_COVERAGE = 0.10` (trước dùng chung 1,1 và 0,38 của hỏi đáp): tình huống mô tả dài vẫn tìm được đúng mẫu, câu ngoài nghiệp vụ như "mẫu đơn xin nghỉ phép" không còn ra biểu mẫu | `test_oka02_unrelated_situation_returns_no_template` |
+| Kiểm thử chéo trái vai trò | `FEATURE_PROBES` trước chỉ có 5/13 tính năng, nay đủ 13; thêm test bắt buộc tính năng mới phải có probe; thêm chặn `/ai/analytics/quality` cho vai trò ngoài ADM/MGR. Không phát hiện lỗ hổng | `test_security_cross_ai.py` 14/14 |
+
+Prompt injection: bộ test hiện có đã phủ hỏi đáp, biểu mẫu, ghi chú hồ sơ, tài liệu bị nhiễm, chứng từ và sự cố; các Agent WAA có test riêng. Không thấy thiếu.

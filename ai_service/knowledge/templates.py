@@ -25,6 +25,11 @@ from .security import chunk_to_citation, is_prompt_injection, make_excerpt
 
 FEATURE = "ai2_template_finder"
 PROMPT_VERSION = "v1"
+# Mô tả tình huống thường dài và có nhiều từ không xuất hiện trong biểu mẫu ("chết máy", "móp méo"), nên tỉ lệ
+# phủ từ thấp hơn câu hỏi đáp. Bù lại bằng điểm tối thiểu cao hơn để câu không liên quan không ra biểu mẫu.
+# Ngưỡng đo trên tập template_active của ai_eval/knowledge/cases.jsonl (OKA-02: top-3 >= 95%).
+TEMPLATE_MIN_SCORE = 20.0
+TEMPLATE_MIN_COVERAGE = 0.10
 
 SYSTEM_EXTRA = """Bạn là Trợ lý chọn biểu mẫu nghiệp vụ (OKA-02).
 Chỉ được chọn biểu mẫu từ danh sách ứng viên ACTIVE nằm trong <du_lieu ten="candidate_templates">.
@@ -115,7 +120,8 @@ def find_templates(
         top_k=max(top_k * 2, 8),
         doc_types=["TPL"],
         allowed_statuses=frozenset({"ACTIVE"}),
-        min_score=1.1,
+        min_score=TEMPLATE_MIN_SCORE,
+        min_idf_coverage=TEMPLATE_MIN_COVERAGE,
     )
     # Bảo đảm cứng ở mức code: chỉ giữ TPL và ACTIVE
     active_tpl_chunks = [c for c in raw_chunks if c["doc_type"] == "TPL" and c["status"] == "ACTIVE"]

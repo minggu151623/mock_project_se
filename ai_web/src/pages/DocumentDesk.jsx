@@ -10,6 +10,20 @@ const DOCUMENT_TYPES = [
   'INVOICE', 'PAYMENT_PROOF', 'INCIDENT_REPORT', 'OTHER', 'UNKNOWN',
 ];
 
+const POLL_MS = 2000;
+const POLL_LIMIT = 150; // khoảng 5 phút
+
+async function waitForRun(code, onUpdate) {
+  for (let i = 0; i < POLL_LIMIT; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, POLL_MS));
+    const data = await ai.documentRun(code);
+    onUpdate(data.run);
+    if (data.run.status === 'SUCCEEDED') return data;
+    if (data.run.status === 'FAILED') throw new Error(`Phân tích nền thất bại (${data.run.error_code || 'không rõ lỗi'}).`);
+  }
+  throw new Error('Phân tích nền vẫn đang chạy. Mở lại màn hình sau để xem kết quả.');
+}
+
 export default function DocumentDesk() {
   const [file, setFile] = useState(null);
   const [uploaded, setUploaded] = useState(null);
@@ -51,8 +65,14 @@ export default function DocumentDesk() {
         incident_description: incident.trim() || null,
         external_data_approved: externalApproved,
       }, key);
-      setResult(analyzed);
-      setLatestRun(analyzed.run || null);
+      let final = analyzed;
+      if (analyzed.background) {
+        // AI-NFR-03: chứng từ dài chạy nền; hỏi trạng thái tới khi xong, giữ nguyên khóa nếu người dùng bấm lại.
+        setLatestRun(analyzed.run);
+        final = await waitForRun(analyzed.run.code, run => setLatestRun(run));
+      }
+      setResult(final);
+      setLatestRun(final.run || null);
       setAnalysisKey(null);
       setCorrections({}); setSummaryEdits({}); setReviewMessage(''); setNoteMessage('');
     } catch (e) {

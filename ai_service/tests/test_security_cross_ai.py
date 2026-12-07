@@ -35,6 +35,19 @@ FEATURE_PROBES: dict[str, tuple[str, str, dict]] = {
     "ai2_template_finder": ("POST", "/ai/knowledge/templates", {"situation": "Lập báo giá dịch vụ vận tải"}),
     "ai2_record_assistant": ("POST", "/ai/knowledge/context", {"record_code": "REQ-000001"}),
     "ai2_doc_compare": ("POST", "/ai/knowledge/compare", {"doc_code": "SOP-TRN-001", "from_version": "1.0", "to_version": "1.1"}),
+    "ai1_customer_intake": ("POST", "/ai/intake/analyze", {"message": "Cần giao 500 kg hàng từ Cát Lái."}),
+    "ai3_document_processing": ("POST", "/ai/documents/analyze", {"document_code": "IDP-000001"},
+                                {"Idempotency-Key": "rbac-probe-ai3-000001"}),
+    "waa01_request_completion": ("POST", "/ai/waa/requests/complete", {"message": "Cần giao 500 kg hàng từ Cát Lái."}),
+    "waa02_incident_assist": ("POST", "/ai/waa/incidents/analyze",
+                              {"trip_code": "TRP-000001", "description": "Xe chết máy giữa đường, hàng còn nguyên."}),
+    "waa03_complaint_triage": ("POST", "/ai/waa/complaints/analyze",
+                               {"description": "Khách phàn nàn giao hàng trễ hai ngày."}),
+    "waa04_change_analysis": ("POST", "/ai/waa/changes/analyze",
+                              {"order_code": "ORD-000001", "description": "Khách muốn hủy đơn."}),
+    "waa05_daily_reconcile": ("POST", "/ai/waa/reconcile/run", {}),
+    "maa01_query": ("POST", "/ai/analytics/query", {"question": "Có bao nhiêu chuyến quá hạn?"}),
+    "maa02_morning_bulletin": ("POST", "/ai/analytics/bulletin/run", {}),
 }
 
 
@@ -74,14 +87,20 @@ def test_dynamic_rbac_matrix_across_all_registered_features(ai, all_role_headers
 
         # Gọi trực tiếp endpoint của tính năng khi trái vai trò -> bắt buộc 403 FORBIDDEN (và 401 khi không đăng nhập)
         if name in FEATURE_PROBES:
-            method, path, payload = FEATURE_PROBES[name]
-            unauth = ai.request(method, path, json=payload)
+            method, path, payload, *extra = FEATURE_PROBES[name]
+            extra_headers = extra[0] if extra else {}
+            unauth = ai.request(method, path, headers=extra_headers, json=payload)
             assert unauth.status_code == 401
             for role, headers in all_role_headers.items():
                 if role not in spec.roles:
-                    denied = ai.request(method, path, headers=headers, json=payload)
+                    denied = ai.request(method, path, headers={**headers, **extra_headers}, json=payload)
                     assert denied.status_code == 403, f"{role} gọi {path} phải bị 403, nhận {denied.status_code}"
                     assert denied.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_every_registered_feature_has_an_rbac_probe():
+    """Tính năng mới phải thêm vào FEATURE_PROBES, để ma trận trái vai trò bao phủ toàn bộ."""
+    assert set(features.FEATURES) <= set(FEATURE_PROBES), sorted(set(features.FEATURES) - set(FEATURE_PROBES))
 
 
 def test_admin_and_usage_endpoints_enforce_strict_roles(ai, all_role_headers):
@@ -94,6 +113,7 @@ def test_admin_and_usage_endpoints_enforce_strict_roles(ai, all_role_headers):
             assert ai.post("/ai/knowledge/index/activate", headers=headers,
                            json={"version": "v1", "reason": "Thử trái quyền"}).status_code == 403
         if role not in ("ADM", "MGR"):
+            assert ai.get("/ai/analytics/quality", headers=headers).status_code == 403
             assert ai.get("/ai/admin/usage", headers=headers).status_code == 403
             assert ai.get("/ai/knowledge/index", headers=headers).status_code == 403
 

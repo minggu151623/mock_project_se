@@ -80,3 +80,7 @@ Test `ai_service/tests/test_waa05_ten_days.py` cũng là ví dụ dựng 10 ngà
 - MAA-03 Tóm tắt hiệu quả và nguyên nhân
 - MAA-04 Tìm nguyên nhân sự cố và lỗi lặp
 - PAD-04 Phát hiện bất thường giao dịch kho (thuộc Section 4, có thể bỏ cùng section)
+
+## Cập nhật 07/12/2026
+
+PR [#18](https://github.com/minggu151623/mock_project_se/pull/18) đã merge vào `main`: MAA-01 (định nghĩa chỉ số, làm rõ câu mơ hồ), MAA-02 (đủ nguồn, rule, bộ lọc, nguồn lỗi), MAA-05 (prompt version, p95, cảnh báo thiếu eval). Các bảng "Thiếu" ở trên đã được xử lý trong PR này. Pilot 10 ngày của MAA-02 hiện là mô phỏng trong test, chưa phải vận hành thật. Lần rà này không sửa thêm code của Vinh.

@@ -97,4 +97,5 @@ export const ai = {
   documentNotes: code => request(`/ai/documents/${code}/notes`),
   saveDocumentNote: (code, body) => request(`/ai/documents/${code}/notes`, { method: 'POST', body }),
   documentRuns: code => request(`/ai/documents/${code}/runs`),
+  documentRun: code => request(`/ai/documents/runs/${encodeURIComponent(code)}`),
 };

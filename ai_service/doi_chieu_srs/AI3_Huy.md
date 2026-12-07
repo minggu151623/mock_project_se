@@ -50,3 +50,14 @@ documents.tom_tat_chung_tu(
 - Vai trò của WAA-02 là DSP, MGR; cả hai đều nằm trong vai trò AI3 cho phép.
 
 Nếu Huy đổi chữ ký hàm, các khóa trả về, hoặc giá trị `record_type` được nhận, chạy thêm `pytest ai_service/tests/test_waa02_incident.py`.
+
+## Cập nhật 07/12/2026: đã sửa các mục còn thiếu
+
+| Mục | Đã làm | Kiểm chứng |
+|---|---|---|
+| AI-NFR-03 tài liệu dài chạy nền | `POST /ai/documents/analyze` nhận `run_mode` (`auto`/`sync`/`background`). `auto`: PDF từ 1 MB (`BACKGROUND_MIN_BYTES`) chạy nền, trả `202` kèm `run` và `status_path`. Xem trạng thái ở `GET /ai/documents/runs/{IDPR-…}` (chỉ người tạo), xong thì trả kèm kết quả. Luồng nền mở kết nối DB riêng; token người dùng chỉ nằm trong bộ nhớ. Không tạo lần chạy trùng: gửi lại cùng khóa trả lại lần đang chạy, khóa khác trả `IDP_RUN_IN_PROGRESS` | 3 test mới trong `test_documents.py`: chạy nền và xem trạng thái, lỗi nền ghi vào lần chạy, tài liệu nhỏ vẫn chạy ngay |
+| Giao diện | `DocumentDesk.jsx` hỏi trạng thái mỗi 2 giây khi nhận `202`, hiện "Lần chạy …: RUNNING" tới khi xong | Build `ai_web` qua |
+| `.env.example` cho demo | Thêm `ai_service/.env.example`: provider, Gemini key (để trống), tài khoản dịch vụ MAA-02, và `AI_IDP_TEMPLATES_JSON` mẫu cho `DELIVERY_PROOF`, `INVOICE`, `WAREHOUSE_RECEIPT` (ghi rõ là mẫu thử, chưa được Process Owner duyệt) | `test_env_example_templates_are_valid` |
+| Kiểm số case IDP-01/02 | Đã đếm: `visual_corpus/acceptance` có đúng 30 tài liệu mỗi loại cho 5 loại; IDP-02 có đủ nhóm thiếu trường (10), sai mã (15), sai số lượng (15), file đúng (90), ảnh kém (20) | — |
+
+Còn để ngỏ: ba loại `QUOTE`, `CUSTOMER_APPROVAL`, `INCIDENT_REPORT` có trong danh sách nhãn mặc định nhưng chưa có tài liệu đánh giá; chờ Process Owner chốt taxonomy (README AI3 ghi đây là "5 nhóm tạm"). IDP-03 vẫn là mục "nếu còn thời gian".

@@ -21,7 +21,7 @@ from .llm import LLMGateway, ProviderCall
 from .privacy import PATTERNS
 
 FEATURE = features.AI1_INTAKE.name
-PROMPT_VERSION = "ai1-intake-v3"
+PROMPT_VERSION = "ai1-intake-v4"
 CONFIDENCE_THRESHOLD = 0.80
 HIGH_CONFIDENCE_THRESHOLD = 0.90
 HANDOFF_TIME_FIELDS = (
@@ -67,6 +67,8 @@ FIELD_LABELS = {
 }
 PRIORITY_TIME_FIELDS = ("planned_pickup_at", "requested_start", "expected_in_at", "committed_end")
 ALL_SERVICE_FIELDS = set().union(*map(set, SERVICE_FIELDS.values()))
+# Model thật (Gemini) tự đặt tên khóa như pickup_time, weight nếu prompt không nêu tên chuẩn; rule sẽ loại hết.
+FIELD_NAME_GUIDE = "; ".join(f"{kind}: {', '.join(names)}" for kind, names in SERVICE_FIELDS.items())
 
 
 class NormalizationChange(BaseModel):
@@ -500,7 +502,17 @@ def call_model(conn, *, gateway: LLMGateway, user: AIUser, message: str, current
         "Không đổi tiền, địa chỉ, mã định danh, biển số, số lượng hoặc tên riêng nếu có bất kỳ nghi ngờ nào. "
         "Chọn TRANSPORT/RENTAL/WAREHOUSE hoặc UNKNOWN; nhận diện ý định. "
         "Trích field dịch vụ phù hợp, mỗi field phải có source_text nguyên văn và confidence từ 0 đến 1. "
+        f"Khóa của extracted_fields chỉ được dùng đúng các tên sau, không tự đặt tên khác: {FIELD_NAME_GUIDE}. "
+        "Định dạng value: thời gian là ISO 8601 có múi giờ Việt Nam, ví dụ 2026-12-20T15:30:00+07:00 "
+        "(chỉ khi ngày giờ rõ ràng; nếu mơ hồ thì bỏ field và ghi vào ambiguous_source_spans); "
+        "cargo_weight_kg và min_capacity_kg là số kg (1,5 tấn là 1500, khoảng 800kg là 800); "
+        "pickup_from_warehouse và transport_required là true/false; value không lặp lại chữ thừa như 'lấy hàng tại'. "
+        "Chỉ điền field khi khách nêu trực tiếp, không suy từ field khác: không suy min_capacity_kg từ tên loại xe "
+        "(thuê xe tải 5 tấn mà không nêu tải trọng tối thiểu thì min_capacity_kg còn thiếu); "
+        "chỉ điền pickup_from_warehouse (true) khi khách nói rõ lấy hàng từ kho trung chuyển của công ty, "
+        "kho của khách hay địa chỉ có chữ 'kho' thì để là pickup_address. "
         "Thuê xe có thể có handover_location; kho có thể có transport_required (true/false) và lines gồm item_code, item_name, expected_qty, unit_code. "
+        "Khóa của clarification_questions là đúng tên field còn thiếu ở trên (hoặc service_type). "
         "Không đưa số điện thoại, email hay giấy tờ vào field nghiệp vụ. Không đoán dữ liệu không có. "
         "Nếu chuẩn hóa có cách hiểu khác nhau, giữ nguyên và liệt kê đúng chuỗi gốc trong ambiguous_source_spans. "
         "Liệt kê conflicting_fields khi dữ liệu trong field mâu thuẫn; chỉ tạo câu hỏi ngắn, trung tính cho field thiếu, "

@@ -124,23 +124,35 @@ export default function RecordAssistant() {
             )}
 
             <div className="field">
-              <div className="label">Checklist bước tiếp theo hợp lệ (tính theo quy tắc Stage 1)</div>
-              <ul className="checklist">
-                {data.checklist.map((item, i) => (
-                  <li key={i} className={item.blocking ? 'blocking' : ''}>
-                    <div className="meta-row">
-                      <strong>{item.step}</strong>
-                      <span className="chip">{item.allowed_roles.join(', ')}</span>
-                      <span className={`chip ${item.can_current_user_execute ? 'chip-accepted' : 'chip-pending'}`}>
-                        {item.can_current_user_execute ? 'Vai trò của bạn thực hiện được' : 'Cần vai trò khác thực hiện'}
-                      </span>
-                      {item.blocking && <span className="chip chip-rejected">Ưu tiên / Chặn bước sau</span>}
-                    </div>
-                    <div className="small muted">{item.detail} · <span className="code">{item.rule_ref}</span></div>
-                  </li>
-                ))}
-              </ul>
+              <div className="label">Bước bạn thực hiện được (tính theo quy tắc Stage 1)</div>
+              {data.checklist.length === 0 ? <p className="muted">Vai trò của bạn không có bước nào ở trạng thái này.</p> : (
+                <ul className="checklist">
+                  {data.checklist.map((item, i) => (
+                    <li key={i} className={item.blocking ? 'blocking' : ''}>
+                      <div className="meta-row">
+                        <strong>{item.step}</strong>
+                        <span className="chip">{item.allowed_roles.join(', ')}</span>
+                        {item.blocking && <span className="chip chip-rejected">Ưu tiên / Chặn bước sau</span>}
+                      </div>
+                      <div className="small muted">{item.detail} · <span className="code">{item.rule_ref}</span></div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
+            {data.other_role_steps?.length > 0 && (
+              <div className="field">
+                <div className="label">Cần người khác thực hiện</div>
+                <ul className="list">
+                  {data.other_role_steps.map((item, i) => (
+                    <li key={i}>{item.step} <span className="chip chip-pending">{item.allowed_roles.join(', ')}</span>
+                      {item.blocking && <span className="chip chip-rejected">Chặn bước sau</span>}
+                      <span className="small muted"> · <span className="code">{item.rule_ref}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Citations sources={data.citations} />
           </section>
 

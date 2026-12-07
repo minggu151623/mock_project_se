@@ -2,6 +2,7 @@
 
 - **Ngày rà:** 03/12/2026, trên `main` tại commit `3f575f5`.
 - **Cập nhật cùng ngày:** thêm phần AI5, đã merge vào `main` qua PR [#15](https://github.com/minggu151623/mock_project_se/pull/15): WAA-05 có dữ liệu 10 ngày, đã làm WAA-03 và WAA-01, WAA-02 dùng tool của Section 2 và 3, có hàm kiểm BR-15 dùng chung. File của Quang, Vũ, Huy, Vinh chỉ thêm mục khi thay đổi của AI5 đụng tới phần của họ.
+- **Cập nhật 07/12/2026:** sửa luôn các mục còn thiếu của Vũ (OKA-04 theo quyền và BR-15, số liệu OKA-02, kiểm thử chéo đủ 13 tính năng), Huy (chạy nền tài liệu dài, `.env.example`), Quang (bộ nghiệm thu dự thảo 100 case và scorer SRI). Phần của Vinh đã xong qua PR #18. Chi tiết ở mục "Cập nhật 07/12/2026" cuối mỗi file.
 - **Phạm vi:** Section 1, 2, 3, 5, 6. Section 4 (dự báo) nhóm đã bỏ vì chưa có dữ liệu lịch sử.
 - **Cách rà:**
   - đọc code trong `ai_service/`, `ai_web/` và `ai_eval/`;
@@ -29,11 +30,11 @@
 
 | File | Người | Việc cần xem nhiều nhất |
 |---|---|---|
-| [AI1_Quang.md](AI1_Quang.md) | Quang | Tập đánh giá SRI: hiện 12 case smoke, SRS cần 100 case (SRI-01) và 50 case (SRI-05). WAA-01 đã tách `analyze()` trong `intake.py` thành các hàm bước: review và giữ tên hàm |
-| [AI2_Vu.md](AI2_Vu.md) | Vũ | OKA-04 vẫn liệt kê bước người dùng không có quyền; bước hủy đơn lệch với WAA-04. Đã có hàm `cancel_eligibility` để dùng chung. WAA-01, WAA-02 gọi `tra_cuu_quy_dinh`: giữ chữ ký |
-| [AI3_Huy.md](AI3_Huy.md) | Huy | Phân tích chứng từ dài chưa chạy nền; demo cần `.env.example` cho Gemini và template. WAA-02 gọi `tom_tat_chung_tu`: giữ chữ ký |
+| [AI1_Quang.md](AI1_Quang.md) | Quang | Đã có bộ nghiệm thu dự thảo 100 case và scorer SRI-01/03/04/05; cần chạy với Gemini và nhờ SAL duyệt. SRI-02 nằm trên nhánh AI1, chưa có PR |
+| [AI2_Vu.md](AI2_Vu.md) | Vũ | Đã sửa OKA-04 (chỉ hiện bước có quyền, hủy đơn theo BR-15), số liệu OKA-02 top-3 20/20, kiểm thử chéo đủ 13 tính năng. Review thay đổi |
+| [AI3_Huy.md](AI3_Huy.md) | Huy | Đã thêm chạy nền cho PDF dài và `ai_service/.env.example`. Còn chờ chốt 3 loại chứng từ chưa có tập đánh giá. Review thay đổi |
 | [AI5_Minh.md](AI5_Minh.md) | Minh | Đã làm dữ liệu 10 ngày WAA-05, WAA-03, WAA-01, ghép tool vào WAA-02 và hàm BR-15 chung. Không còn mục tùy chọn |
-| [AI6_Vinh.md](AI6_Vinh.md) | Vinh | MAA-02 mới gom 4 nguồn; MAA-05 chưa cảnh báo khi phiên bản chưa có eval; định nghĩa "chuyến quá hạn" lệch giữa dashboard và `/api/trips` |
+| [AI6_Vinh.md](AI6_Vinh.md) | Vinh | Đã xong MAA-01, 02, 05 qua PR #18. Pilot 10 ngày MAA-02 vẫn là mô phỏng |
 
 Mỗi file trích ý tương ứng trong SRS, mô tả hiện trạng và gợi ý cách làm. Chủ sở hữu tự quyết có làm hay không. Nếu bỏ, nên ghi lý do vào `ai_service/GAPS.md`.
 
