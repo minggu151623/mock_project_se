@@ -1,5 +1,5 @@
 export const labels = {
-  UNASSIGNED: 'Chưa phân công', ASSIGNED: 'Đã phân công', PICKED_UP: 'Đã nhận hàng', IN_TRANSIT: 'Đang vận chuyển',
+  NEW: 'Mới', CLARIFYING: 'Cần làm rõ', QUOTING: 'Đang báo giá', IN_STORAGE: 'Đang lưu kho', WAITING_RECEIPT: 'Chờ nhập kho', UNASSIGNED: 'Chưa phân công', ASSIGNED: 'Đã phân công', PICKED_UP: 'Đã nhận hàng', IN_TRANSIT: 'Đang vận chuyển',
   DELIVERED: 'Đã giao hàng', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', RESERVED: 'Đã giữ xe',
   HANDED_OVER: 'Đã bàn giao', RETURNED: 'Đã trả xe', ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng hoạt động',
   MAINTENANCE: 'Bảo trì', HELD: 'Đang giữ', IN_USE: 'Đang sử dụng', RELEASED: 'Đã giải phóng',
@@ -26,11 +26,11 @@ export function displayTime(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '—';
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh', month: '2-digit', day: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(date).map(part => [part.type, part.value]));
-  return `${parts.hour}:${parts.minute} ${parts.month}/${parts.day}/${parts.year}`;
+  return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}/${parts.year}`;
 }
 export const field = (name, title, type = 'text', extra = {}) => ({ name, title, type, required: true, ...extra });
 const reason = () => field('reason', 'Lý do', 'textarea');

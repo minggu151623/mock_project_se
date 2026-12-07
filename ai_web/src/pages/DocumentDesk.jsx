@@ -132,7 +132,7 @@ export default function DocumentDesk() {
   return (
     <section className="idp-page">
       <header className="page-head">
-        <div><p className="eyebrow">AI3 · IDP-01 / IDP-02 / IDP-04</p><h1>Xử lý chứng từ thông minh</h1>
+        <div><p className="eyebrow">CHỨNG TỪ NGHIỆP VỤ</p><h1>Xử lý chứng từ thông minh</h1>
           <p className="muted">Tải PDF/JPG/PNG lên kho AI riêng để trích xuất, so với hồ sơ và tạo tóm tắt có vùng nguồn.</p></div>
       </header>
 

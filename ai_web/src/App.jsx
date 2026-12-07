@@ -7,7 +7,8 @@ import RequestCompletion from './pages/RequestCompletion.jsx';
 import DailyReconcile from './pages/DailyReconcile.jsx';
 import IncidentAssist from './pages/IncidentAssist.jsx';
 import DemoSummary from './pages/DemoSummary.jsx';
-import Home from './pages/Home.jsx';
+import { WorkspaceShell, WorkspaceHome } from './workspace/Workspace';
+import { initialTool, openTool } from './workspace/navigation';
 import CustomerIntake from './pages/CustomerIntake.jsx';
 import Login from './pages/Login.jsx';
 import DocCompare from './pages/knowledge/DocCompare.jsx';
@@ -39,7 +40,7 @@ const PAGES = {
 
 export default function App() {
   const [me, setMe] = useState(undefined);
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState(initialTool);
   const [notice, setNotice] = useState(null);
   const shownUser = useRef(null);
 
@@ -51,7 +52,7 @@ export default function App() {
   const load = () => ai.me().then(next => { setNotice(null); show(next); }, () => show(null));
 
   // Tab khác có thể đã đăng xuất hoặc đăng nhập người khác (cookie dùng chung). Kiểm tra lại khi quay lại tab
-  // và khi dịch vụ AI báo phiên đã đổi; đổi người thì về Tổng quan và xóa dữ liệu đang nhập của người cũ.
+  // và khi dịch vụ AI báo phiên đã đổi; đổi người thì về bàn làm việc và xóa dữ liệu đang nhập của người cũ.
   const recheck = async () => {
     const before = shownUser.current;
     if (!before) return;
@@ -64,7 +65,7 @@ export default function App() {
     } else if (next.username !== before) {
       setNotice(`Trình duyệt đã đăng nhập tài khoản ${next.username} ở tab khác. Màn hình đã chuyển sang tài khoản này; `
         + `chưa có thao tác nào được gửi dưới tên ${next.username} từ tab này.`);
-      setPage('home');
+      openTool('home');
       show(next);
     } else {
       show(next);
@@ -72,6 +73,7 @@ export default function App() {
   };
 
   useEffect(() => { load(); }, []);
+  useEffect(() => { const sync = () => setPage(initialTool()); window.addEventListener('popstate', sync); return () => window.removeEventListener('popstate', sync); }, []);
   useEffect(() => {
     const onVisible = () => { if (document.visibilityState === 'visible') recheck(); };
     window.addEventListener('focus', recheck);
@@ -93,43 +95,18 @@ export default function App() {
 
   if (me === undefined) return <p className="center muted">Đang tải…</p>;
   if (me === null) return <>{banner}<Login onLogin={load} /></>;
-
-  const logout = async () => {
-    try { await core.logout(); } finally { setNotice(null); show(null); }
-  };
-  // Trang chỉ hiện khi vai trò hiện tại còn tính năng đó (vai trò có thể vừa đổi).
-  const current = me.features.some(f => f.name === page) ? PAGES[page] : null;
+  const logout = async () => { try { await core.logout(); } finally { setNotice(null); show(null); openTool('home'); } };
   const isAdmin = me.roles.includes('ADM');
   const canReadUsage = isAdmin || me.roles.includes('MGR');
-
-  return (
-    <div className="shell">
-      <aside className="side">
-        <div className="brand"><span className="brand-mark">AI</span>Trợ lý AI</div>
-        <nav>
-          <button className={page === 'home' ? 'active' : ''} onClick={() => setPage('home')}>Tổng quan</button>
-          {me.features.filter(f => PAGES[f.name]).map(f => (
-            <button key={f.name} className={page === f.name ? 'active' : ''} disabled={!f.enabled}
-                    onClick={() => setPage(f.name)}>{PAGES[f.name].title}</button>
-          ))}
-          {isAdmin && (
-            <button className={page === 'admin' ? 'active' : ''} onClick={() => setPage('admin')}>Quản lý AI</button>
-          )}
-          {canReadUsage && <button className={page === 'quality' ? 'active' : ''} onClick={() => setPage('quality')}>Chất lượng AI</button>}
-        </nav>
-        <div className="side-foot">
-          <div><strong>{me.username}</strong></div>
-          <div className="muted small">{me.roles.join(', ')}</div>
-          <button className="btn ghost small" onClick={logout}>Đăng xuất</button>
-        </div>
-      </aside>
-      <main className="content">
-        {banner}
-        {page === 'home' && <Home me={me} onOpen={setPage} />}
-        {page === 'admin' && isAdmin && <AdminFeatures />}
-        {page === 'quality' && canReadUsage && <QualityReport />}
-        {current && <current.Component key={me.username} me={me} />}
-      </main>
-    </div>
-  );
+  const current = PAGES[page];
+  // Trang chỉ hiện khi vai trò hiện tại còn tính năng đó (vai trò có thể vừa đổi).
+  const allowed = current && me.features.some(feature => feature.name === page && feature.enabled);
+  return <WorkspaceShell me={me} pages={PAGES} page={page} onOpen={openTool} onLogout={logout}>
+    {banner}
+    {page === 'home' ? <WorkspaceHome me={me} pages={PAGES} onOpen={openTool}/> :
+      page === 'admin' && isAdmin ? <AdminFeatures/> :
+      page === 'quality' && canReadUsage ? <QualityReport/> :
+      allowed ? <current.Component key={me.username} me={me}/> :
+      <section className="card"><h1>Chức năng chưa khả dụng</h1><p>Chức năng này đang tắt hoặc không thuộc vai trò được cấp.</p><button className="btn primary" onClick={() => openTool('home')}>Về bàn làm việc</button></section>}
+  </WorkspaceShell>;
 }

@@ -1,6 +1,7 @@
 // WAA-01: Agent hoàn thiện yêu cầu dịch vụ. Agent chạy từng bước, dừng khi cần SAL; chỉ đề xuất ghi, SAL xác nhận.
-import { Fragment, useState } from 'react';
-import { ai } from '../api.js';
+import { Fragment, useEffect, useState } from 'react';
+import { ai, request } from '../api.js';
+import { linkedRecord, requestContext } from '../workspace/recordContext';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import PendingActionCard from '../components/PendingActionCard.jsx';
 import ReviewPanel from '../components/ReviewPanel.jsx';
@@ -17,10 +18,20 @@ const REASONS = { SAME_PHONE: 'cùng số điện thoại', SAME_EMAIL: 'cùng e
 const fmt = v => new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 
 export default function RequestCompletion() {
-  const [form, setForm] = useState({ request_code: '', name: '', contact_name: '', phone: '', email: '', message: '' });
+  const [form, setForm] = useState({ request_code: linkedRecord('REQ'), name: '', contact_name: '', phone: '', email: '', message: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [source, setSource] = useState({ loading: Boolean(linkedRecord('REQ')) });
+  useEffect(() => {
+    const code = linkedRecord('REQ');
+    if (!code) return;
+    let active = true;
+    request(`/api/sales/requests/${encodeURIComponent(code)}`).then(record => {
+      if (active) { setForm(requestContext(record)); setSource({ loading: false, code }); }
+    }, error => { if (active) { setError(error); setSource({ loading: false }); } });
+    return () => { active = false; };
+  }, []);
   const set = key => e => setForm({ ...form, [key]: e.target.value });
 
   const run = async (ignoreDuplicates = false) => {
@@ -50,7 +61,10 @@ export default function RequestCompletion() {
         <h1>Hoàn thiện yêu cầu dịch vụ</h1>
         <p className="subtitle">Agent kiểm tra trùng, phân tích nội dung, tra quy trình và soạn câu hỏi làm rõ. Agent không tạo yêu cầu, không báo giá, không tạo đơn; mọi thao tác ghi chờ SAL xác nhận.</p>
       </div>
+      {source.loading && <p role="status">Đang đọc hồ sơ yêu cầu từ cổng nghiệp vụ…</p>}
+      {source.code && <p className="aiw-inline-ref" role="status">Đã lấy dữ liệu từ {source.code}. Bạn có thể sửa nội dung trước khi chạy trợ lý.</p>}
       <form className="card" onSubmit={submit}>
+        <fieldset disabled={source.loading} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         <div className="form-grid">
           <label>Mã yêu cầu có sẵn (nếu có)
             <input placeholder="REQ-000001" value={form.request_code} onChange={set('request_code')}
@@ -66,7 +80,7 @@ export default function RequestCompletion() {
           </label>
         </div>
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Agent đang chạy…' : 'Chạy Agent'}</button></div>
-      </form>
+      </fieldset></form>
       <FallbackNotice error={error} />
       {error?.code === 'AGENT_INCOMPLETE' && (
         <p className="hint">Tiến độ đã lưu ({doneSteps.map(s => STEPS[s] || s).join(' → ') || 'chưa xong bước nào'}). Bấm "Chạy Agent" lại với cùng nội dung để chạy tiếp, hoặc xử lý thủ công trên cổng nội bộ.</p>

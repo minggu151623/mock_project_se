@@ -1,3 +1,4 @@
+import { linkedRecord } from '../workspace/recordContext';
 // WAA-02: hỗ trợ xử lý sự cố vận tải. AI chuẩn bị checklist và bản nháp; DSP/MGR quyết định.
 import { useState } from 'react';
 import { ai } from '../api.js';
@@ -18,7 +19,7 @@ const TYPES = {
 };
 
 export default function IncidentAssist() {
-  const [trip, setTrip] = useState('');
+  const [trip, setTrip] = useState(() => linkedRecord('TRP'));
   const [text, setText] = useState('');
   const [evidence, setEvidence] = useState('');
   const [data, setData] = useState(null);

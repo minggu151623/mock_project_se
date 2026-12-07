@@ -1,5 +1,6 @@
 // Thông báo khi AI lỗi hoặc bị tắt. Quy trình thủ công trên cổng nội bộ luôn dùng tiếp được (AI-NFR-02).
-const PORTAL = import.meta.env.VITE_CORE_PORTAL_URL || 'http://localhost:5173/app';
+import { portalOrigin } from '../workspace/navigation';
+const PORTAL = portalOrigin().replace(/\/app\/?$/, '') + '/app';
 
 export default function FallbackNotice({ error }) {
   if (!error) return null;

@@ -50,12 +50,16 @@ test('actual time retains seconds so a subsequent milestone never rounds backwar
   assert.equal(localTime('2026-11-30T18:30:59Z'), '2026-12-01T01:30:59');
   assert.equal(apiTime('2026-12-01T01:30:59'), '2026-12-01T01:30:59+07:00');
 });
-test('shown time uses month/day/year and omits seconds', () => {
-  assert.equal(displayTime('2026-11-29T09:00:59Z'), '16:00 11/29/2026');
+test('shown time uses day/month/year and omits seconds', () => {
+  assert.equal(displayTime('2026-11-29T09:00:59Z'), '16:00 29/11/2026');
 });
 test('invalid URL filters cannot crash schedule rendering or produce fractional offsets', () => {
   for (const value of ['bad', '2026-02-30', '2026-99-99', '']) assert.equal(validDay(value, '2026-11-27'), '2026-11-27');
   assert.equal(validDay('2026-12-01', '2026-11-27'), '2026-12-01');
   for (const value of ['bad', '-20', '1.5', 'Infinity']) assert.equal(pageOffset(value), 0);
   assert.equal(pageOffset('40'), 40);
+});
+
+test('dates are displayed day-first after converting UTC to Vietnam time', () => {
+  assert.equal(displayTime('2026-12-07T18:15:00Z'), '01:15 08/12/2026');
 });

@@ -106,7 +106,7 @@ export default function KnowledgeQA({ me }) {
 
   return (
     <div>
-      <h1>Hỏi đáp tri thức nghiệp vụ (OKA-01)</h1>
+      <h1>Tra cứu quy định</h1>
       <p className="muted">
         Trả lời dựa trên tài liệu <code>business_documents/</code> và nội dung website trong phạm vi vai trò của bạn.
         Không đủ nguồn sẽ trả &ldquo;chưa đủ căn cứ&rdquo;.

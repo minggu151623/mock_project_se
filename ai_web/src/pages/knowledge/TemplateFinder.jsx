@@ -31,7 +31,7 @@ export default function TemplateFinder() {
 
   return (
     <div>
-      <h1>Tìm biểu mẫu theo tình huống (OKA-02)</h1>
+      <h1>Tìm biểu mẫu theo tình huống</h1>
       <p className="muted">
         Hệ thống chỉ gợi ý biểu mẫu đang có hiệu lực (<strong>ACTIVE</strong>) trong phạm vi vai trò của bạn;
         không bao giờ đề xuất bản <code>SUPERSEDED</code> hay <code>DRAFT</code>.

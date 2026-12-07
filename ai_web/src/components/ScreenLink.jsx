@@ -1,5 +1,6 @@
 // Đường dẫn tới màn hình xử lý trên cổng nội bộ Stage 1. AI không thao tác thay người dùng.
-const PORTAL = import.meta.env.VITE_CORE_PORTAL_URL || 'http://localhost:5173/app';
+import { portalOrigin } from '../workspace/navigation';
+const PORTAL = portalOrigin();
 const ORIGIN = PORTAL.replace(/\/app\/?$/, '');
 
 export default function ScreenLink({ screen, children }) {
