@@ -19,6 +19,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import features, store
+from ..agent.recovery import RecoveryChoice, build_advisor, fake_decide
 from ..agent.runtime import AgentRunner, ScriptedPolicy, Step, Stop, Tool, ToolContext
 from ..auth import AIUser
 from ..core_client import core_path
@@ -452,17 +453,25 @@ class NoArgs(BaseModel):
 
 TOOLS = [
     Tool("get_trip", "Lấy chuyến, mốc, sự cố, bằng chứng giao nhận", TripArgs, ROLES, "READ", _get_trip),
-    Tool("get_vehicle_schedule", "Lịch kế tiếp của xe trong 48 giờ", TripArgs, ROLES, "READ", _vehicle_schedule),
+    Tool("get_vehicle_schedule", "Lịch kế tiếp của xe trong 48 giờ", TripArgs, ROLES, "READ", _vehicle_schedule,
+         required=False),
     Tool("extract_facts", "Trích xuất dữ kiện kèm đoạn nguồn (model; lỗi thì dùng rule)", TextArgs, ROLES, "READ",
          _extract, timeout_s=15, retryable=False),
     Tool("assess", "Mức độ, người nhận việc, checklist, dữ liệu thiếu (rule)", AssessArgs, ROLES, "READ", _assess),
     Tool("summarize_evidence", "Tóm tắt chứng từ đính kèm (tool tom_tat_chung_tu của Section 3)", EvidenceArgs, ROLES,
          "READ", _evidence, timeout_s=30, retryable=False),
     Tool("lookup_documents", "Tra POL/SOP/TPL vận tải bản ACTIVE và đoạn SOP (tool của Section 2)", NoArgs, ROLES,
-         "READ", _documents, timeout_s=10),
+         "READ", _documents, timeout_s=10, required=False),
     Tool("draft_messages", "Soạn diễn biến và thông báo nháp (model; lọc cam kết)", TextArgs, ROLES, "READ", _draft,
          timeout_s=15, retryable=False),
 ]
+
+
+# Bước không bắt buộc bị bỏ qua khi phục hồi: kết quả nói rõ phần còn thiếu để DSP tự kiểm (AI-NFR-10).
+SKIP_WARNINGS = {
+    "get_vehicle_schedule": "Chưa kiểm tra được lịch kế tiếp của xe. Mở màn Lịch xe để xem chuyến nào có thể bị ảnh hưởng.",
+    "lookup_documents": "Chưa tra được quy định và biểu mẫu vận tải. Mở kho tài liệu để tra POL-TRN-001, SOP-TRN-001, TPL-TRN-001.",
+}
 
 
 def _policy(trip_code: str, description: str, evidence: dict | None = None) -> ScriptedPolicy:
@@ -480,18 +489,21 @@ def _policy(trip_code: str, description: str, evidence: dict | None = None) -> S
 
 
 def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, trip_code: str, description: str, settings,
-            now: datetime, evidence: dict | None = None) -> dict:
-    """`evidence`: chứng từ cần tóm tắt, dạng {"attachment_code"|"document_code", "external_data_approved"}."""
+            now: datetime, evidence: dict | None = None, on_event=None) -> dict:
+    """`evidence`: chứng từ cần tóm tắt, dạng {"attachment_code"|"document_code", "external_data_approved"}.
+    `on_event`: nhận sự kiện tiến trình của Agent (xem AgentRunner.run) để màn hình hiện từng bước."""
     # Mỗi lần phân tích là một trace mới (kể cả hai lần cùng chuyến, cùng thời điểm): không trộn dữ kiện.
     subject = f"{trip_code}#{uuid.uuid4().hex[:16]}"
-    runner = AgentRunner(FEATURE, TOOLS, max_steps=settings.max_agent_steps, max_retries=settings.max_tool_retries)
+    runner = AgentRunner(FEATURE, TOOLS, max_steps=settings.max_agent_steps, max_retries=settings.max_tool_retries,
+                         recovery=build_advisor(settings, gateway, FEATURE))
     trace = runner.run(conn, core=core, user=user, subject_ref=subject,
                        policy=_policy(trip_code, description, evidence),
-                       now=now, settings=settings, gateway=gateway)
+                       now=now, settings=settings, gateway=gateway, on_event=on_event)
     if trace["status"] != "NEED_USER":
         raise Conflict("Không chuẩn bị xong hồ sơ sự cố. Bạn tiếp tục xử lý thủ công trên cổng nội bộ.",
                        code="AGENT_INCOMPLETE",
-                       details={"trace_code": trace["code"], "status": trace["status"], "reason": trace["stop_reason"]})
+                       details={"trace_code": trace["code"], "status": trace["status"], "reason": trace["stop_reason"],
+                                "recovery": trace["recoveries"][-1] if trace["recoveries"] else None})
     st = ctx_state_from(conn, trace["code"])
     modes = st["modes"]
     trip, facts, assessment = st["trip"], st["facts"], st["assessment"]
@@ -505,6 +517,8 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, trip_code: str, de
         "documents": st.get("documents", []), "missing_documents": st.get("missing_documents", []),
         "sop": st.get("sop"), "evidence_summary": st.get("evidence"),
         "modes": modes, "trace_code": trace["code"],
+        "skipped_steps": [{"tool": x["tool"], "reason": x["reason"]} for x in trace["skipped"]],
+        "warnings": [SKIP_WARNINGS[x["tool"]] for x in trace["skipped"] if x["tool"] in SKIP_WARNINGS],
         "links": {"trip": screen("trip", trip["code"])},
     }
     versions = st.get("versions") or {"prompt": PROMPT_VERSION}
@@ -543,6 +557,8 @@ def ctx_state_from(conn, trace_code: str) -> dict:
 
 def fake_handler(call: ProviderCall) -> dict:
     """Provider offline: dùng rule từ khóa, đủ để dev và test chạy không cần mạng."""
+    if call.output_model is RecoveryChoice:
+        return fake_decide(call)
     if "mo_ta_su_co" in call.untrusted:
         text = call.untrusted["mo_ta_su_co"]
         facts = rule_facts(text)

@@ -5,6 +5,7 @@ import pytest
 from ai_service.waa import change
 from ai_service.waa.change import FEATURE
 
+from .sse import check_progress, stream_post
 from .waa_data import CoreData, advance_to, vn
 
 
@@ -233,3 +234,16 @@ def test_cancel_eligibility_on_real_order_matches_analysis(ai, login, data, core
     got = change.cancel_eligibility(detail)
     analysis = _out(_analyze(ai, login, order_code=order["code"], change_type="CANCEL", description="Khách hủy."))
     assert got["can_cancel"] is False and got["decision"] == analysis["decision"] == "BLOCKED"
+
+
+def test_stream_reports_steps_and_reused_result_has_no_agent_run(ai, login, data):
+    order = data.transport(vn(14), vn(18))
+    body = {"order_code": order["code"], "change_type": "CANCEL", "description": "Khách muốn hủy."}
+    status, events = stream_post(ai, "/ai/waa/changes/analyze/stream", login("sal1"), body)
+    assert status == 200
+    check_progress(events, "NEED_USER")
+    first = events[-1]["data"]["result"]
+    _, again = stream_post(ai, "/ai/waa/changes/analyze/stream", login("sal1"), body)
+    # Cùng đầu vào và cùng phiên bản đơn: dùng lại kết quả, Agent không chạy nên chỉ có sự kiện result.
+    assert [e["type"] for e in again] == ["result"] and again[0]["data"]["reused"] is True
+    assert again[0]["data"]["result"]["code"] == first["code"]

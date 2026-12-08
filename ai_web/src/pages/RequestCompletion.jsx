@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { ai, request } from '../api.js';
 import { linkedRecord, requestContext } from '../workspace/recordContext';
+import AgentProgress, { useAgentEvents } from '../components/AgentProgress.jsx';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import PendingActionCard from '../components/PendingActionCard.jsx';
 import ReviewPanel from '../components/ReviewPanel.jsx';
@@ -22,6 +23,7 @@ export default function RequestCompletion() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const progress = useAgentEvents();
   const [source, setSource] = useState({ loading: Boolean(linkedRecord('REQ')) });
   useEffect(() => {
     const code = linkedRecord('REQ');
@@ -37,12 +39,13 @@ export default function RequestCompletion() {
   const run = async (ignoreDuplicates = false) => {
     setBusy(true);
     setError(null);
+    progress.reset();
     try {
       const contact = Object.fromEntries(['name', 'contact_name', 'phone', 'email']
         .map(k => [k, form[k].trim()]).filter(([, v]) => v));
       const body = { message: form.message, contact, ignore_duplicates: ignoreDuplicates };
       if (form.request_code.trim()) body.request_code = form.request_code.trim().toUpperCase();
-      setData(await ai.requestComplete(body));
+      setData(await ai.requestCompleteStream(body, progress.onEvent));
     } catch (err) {
       setError(err);
       setData(null);
@@ -81,6 +84,7 @@ export default function RequestCompletion() {
         </div>
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Agent đang chạy…' : 'Chạy Agent'}</button></div>
       </fieldset></form>
+      <AgentProgress events={progress.events} running={busy} />
       <FallbackNotice error={error} />
       {error?.code === 'AGENT_INCOMPLETE' && (
         <p className="hint">Tiến độ đã lưu ({doneSteps.map(s => STEPS[s] || s).join(' → ') || 'chưa xong bước nào'}). Bấm "Chạy Agent" lại với cùng nội dung để chạy tiếp, hoặc xử lý thủ công trên cổng nội bộ.</p>

@@ -3,6 +3,14 @@ import { useEffect, useState } from 'react';
 import { ai } from '../api.js';
 import FallbackNotice from './FallbackNotice.jsx';
 
+// Bước này có gọi model không (runtime đếm lúc chạy). Trace cũ chưa ghi thì để trống.
+function llmLabel(llm) {
+  if (!llm) return '';
+  if (llm.calls === 0) return 'Code';
+  const name = llm.provider === 'gemini' ? 'Gemini' : llm.provider || 'Model';
+  return llm.failed ? `${name}: ${llm.failed}/${llm.calls} lỗi` : `${name} × ${llm.calls}`;
+}
+
 export default function TraceViewer({ code }) {
   const [trace, setTrace] = useState(null);
   const [error, setError] = useState(null);
@@ -22,12 +30,13 @@ export default function TraceViewer({ code }) {
       </header>
       {trace.stop_reason && <p>{trace.stop_reason}</p>}
       <table className="table">
-        <thead><tr><th>#</th><th>Tool</th><th>Kết quả</th><th>Lần</th><th>ms</th><th>Tóm tắt</th></tr></thead>
+        <thead><tr><th>#</th><th>Tool</th><th>LLM</th><th>Kết quả</th><th>Lần</th><th>ms</th><th>Tóm tắt</th></tr></thead>
         <tbody>
           {trace.steps.map(s => (
             <tr key={s.seq}>
               <td>{s.seq}</td>
               <td className="code">{s.tool}</td>
+              <td>{llmLabel(s.llm)}</td>
               <td><span className={`chip chip-${s.outcome.toLowerCase()}`}>{s.outcome}</span></td>
               <td>{s.attempt}</td>
               <td>{s.duration_ms}</td>

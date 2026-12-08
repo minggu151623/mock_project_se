@@ -2,6 +2,7 @@ import { linkedRecord } from '../workspace/recordContext';
 // WAA-04: phân tích đề nghị thay đổi. Kết luận và số liệu do rule tính; người có quyền quyết định.
 import { useState } from 'react';
 import { ai } from '../api.js';
+import AgentProgress, { useAgentEvents } from '../components/AgentProgress.jsx';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import ReviewPanel from '../components/ReviewPanel.jsx';
 import RuleCites from '../components/RuleCites.jsx';
@@ -20,6 +21,7 @@ export default function ChangeAnalysis() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const progress = useAgentEvents();
   const set = key => e => setForm({ ...form, [key]: e.target.value });
 
   const run = async e => {
@@ -27,13 +29,14 @@ export default function ChangeAnalysis() {
     setBusy(true);
     setError(null);
     setData(null);
+    progress.reset();
     try {
       // Giờ nhập không kèm múi giờ: dịch vụ hiểu là giờ Việt Nam.
-      setData(await ai.changeAnalyze({
+      setData(await ai.changeAnalyzeStream({
         order_code: form.order_code.trim().toUpperCase(), description: form.description,
         change_type: form.change_type || undefined,
         new_start: form.new_start || undefined, new_end: form.new_end || undefined,
-      }));
+      }, progress.onEvent));
     } catch (err) {
       setError(err);
     } finally {
@@ -74,6 +77,7 @@ export default function ChangeAnalysis() {
         </div>
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang phân tích…' : 'Phân tích'}</button></div>
       </form>
+      <AgentProgress events={progress.events} running={busy} />
       <FallbackNotice error={error} />
 
       {data?.need_change_type && (

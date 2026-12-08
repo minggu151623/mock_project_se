@@ -486,12 +486,12 @@ def _policy(related_code: str | None, text: str) -> ScriptedPolicy:
 
 
 def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, text: str, related_code: str | None, channel: str,
-            settings, now: datetime) -> dict:
+            settings, now: datetime, on_event=None) -> dict:
     # Mỗi khiếu nại là một trace mới, kể cả hai khiếu nại cùng mã gửi cùng lúc: không trộn dữ liệu giữa hai lần.
     subject = f"{related_code or 'COMPLAINT'}#{uuid.uuid4().hex[:16]}"
     runner = AgentRunner(FEATURE, TOOLS, max_steps=settings.max_agent_steps, max_retries=settings.max_tool_retries)
     trace = runner.run(conn, core=core, user=user, subject_ref=subject, policy=_policy(related_code, text),
-                       now=now, settings=settings, gateway=gateway)
+                       now=now, settings=settings, gateway=gateway, on_event=on_event)
     if trace["status"] != "NEED_USER":
         raise Conflict("Không phân luồng xong khiếu nại. Bạn tiếp tục xử lý thủ công trên cổng nội bộ.",
                        code="AGENT_INCOMPLETE",

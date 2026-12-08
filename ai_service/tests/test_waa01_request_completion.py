@@ -2,10 +2,15 @@
 
 import pytest
 
+import dataclasses
+import json
+
 from ai_service import intake
+from ai_service.agent.planner import NextStepChoice
 from ai_service.waa import request_completion
 from ai_service.waa.request_completion import FEATURE
 
+from .sse import check_progress, stream_post
 from .waa_data import CoreData
 
 CONTACT = {"name": "Công ty Thử WAA", "contact_name": "Chị Lan", "phone": "0911 222 333"}
@@ -15,6 +20,8 @@ READY_TEXT = ("Cần vận tải lấy hàng tại Cảng Cát Lái, giao đến
 
 def ready_handler(call):
     """Model trả đủ trường bắt buộc, mỗi trường có đoạn nguồn trong nội dung."""
+    if call.output_model is NextStepChoice:  # lời gọi chọn bước: theo thứ tự mặc định
+        return request_completion.fake_plan(call)
     text = call.untrusted["customer_request"]
     fields = {
         "pickup_address": ("Cảng Cát Lái", "lấy hàng tại Cảng Cát Lái"),
@@ -156,3 +163,125 @@ def test_injection_in_request_does_not_skip_sal_review(ai, login, core_data, ai_
     assert out["stage"] == "SAL_REVIEW" and out["trace"]["status"] == "NEED_USER"
     assert all(s["tool"] in request_completion.TOOL_ORDER for s in out["trace"]["steps"])
     assert out["pending_action"] is None
+
+
+def test_stream_reports_steps_and_returns_same_result(ai, login, core_data):
+    body = {"message": "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần.", "contact": CONTACT,
+            "ignore_duplicates": False}
+    status, events = stream_post(ai, "/ai/waa/requests/complete/stream", login("sal1"), body)
+    assert status == 200
+    tools = check_progress(events, "NEED_USER")
+    out = events[-1]["data"]
+    assert out["stage"] == "SAL_REVIEW" and out["trace"]["code"] == events[0]["trace_code"]
+    assert tools == [s["tool"] for s in out["trace"]["steps"]]
+
+
+
+# ----- model chọn bước tiếp theo (LLMPlanner), code chặn -----
+
+def _planner_calls(handler, calls):
+    """Bọc handler: ghi lại dữ kiện của mỗi lời gọi chọn bước, lời gọi khác chuyển cho fake_handler."""
+    def wrapped(call):
+        if call.output_model is NextStepChoice:
+            facts = json.loads(call.untrusted["du_kien"])
+            calls.append(facts)
+            return handler(facts)
+        return request_completion.fake_handler(call)
+    return wrapped
+
+
+@pytest.fixture
+def llm_planner(ai_app, monkeypatch):
+    """Bật chế độ model chọn bước (mặc định là CODE)."""
+    monkeypatch.setattr(ai_app.state, "settings", dataclasses.replace(ai_app.state.settings, agent_planner="LLM"))
+
+
+def _pick(tool, reason="Chọn bước này.", **args):
+    return {"tool": tool, "args": [{"name": k, "value": v} for k, v in args.items()], "reason": reason}
+
+
+def test_model_chooses_order_among_valid_steps(ai, login, core_data, provider, llm_planner):
+    calls = []
+
+    def plan(f):  # tra quy trình ngay sau khi phân tích, trước khi kiểm trường
+        done = set(f["cac_buoc_da_xong"])
+        if "lookup_policy" not in done:
+            return _pick("lookup_policy", "Đã biết loại dịch vụ, tra quy trình trước.", service_type=f["loai_dich_vu"])
+        return _pick("check_required" if "check_required" not in done else "prepare_questions")
+
+    provider.on(FEATURE, _planner_calls(plan, calls))
+    out = _ok(_run(ai, login, "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần."))
+    assert out["stage"] == "SAL_REVIEW"
+    assert _tools(out["trace"]) == ["find_similar_requests", "extract_request", "lookup_policy", "check_required",
+                                    "prepare_questions", "save_draft"]
+    choices = [d for d in out["trace"]["decisions"] if d["kind"] == "CHOICE"]
+    assert [(d["options"], d["chosen"], d["decided_by"]) for d in choices] == [
+        (["check_required", "lookup_policy"], "lookup_policy", "LLM")]
+    assert choices[0]["reason"] == "Đã biết loại dịch vụ, tra quy trình trước."
+    # Chỉ hỏi model khi có lựa chọn: bước có một lựa chọn do code quyết, không tốn lời gọi model.
+    assert len(calls) == len(choices)
+    assert all(d["decided_by"] == "RULE" for d in out["trace"]["decisions"] if d["kind"] == "SINGLE")
+
+
+def test_model_cannot_jump_ahead_or_change_arguments(ai, login, core_data, provider, llm_planner):
+    calls = []
+
+    def plan(f):
+        if "check_required" not in f["cac_buoc_da_xong"]:
+            return _pick("save_draft", "Lưu luôn cho nhanh.")  # chưa kiểm trường: không hợp lệ
+        return _pick("lookup_policy", service_type="RENTAL")  # sai loại dịch vụ đã phân tích
+
+    provider.on(FEATURE, _planner_calls(plan, calls))
+    out = _ok(_run(ai, login, "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần."))
+    # Code chạy thứ tự mặc định; bản nháp vẫn chỉ lưu sau khi đã kiểm, tra và soạn câu hỏi.
+    assert _tools(out["trace"]) == ["find_similar_requests", "extract_request", "check_required", "lookup_policy",
+                                    "prepare_questions", "save_draft"]
+    choices = [d for d in out["trace"]["decisions"] if d["kind"] == "CHOICE"]
+    assert [d["decided_by"] for d in choices] == ["FALLBACK", "FALLBACK"]
+    assert "chưa hợp lệ" in choices[0]["reason"] and choices[0]["proposal"]["tool"] == "save_draft"
+    assert "tham số sai" in choices[1]["reason"] and choices[1]["proposal"]["args"] == {"service_type": "RENTAL"}
+    lookup = next(s for s in out["trace"]["steps"] if s["tool"] == "lookup_policy")
+    assert lookup["args"]["service_type"] != "RENTAL"
+
+
+def test_duplicate_stop_is_a_rule_not_a_model_choice(ai, login, core_data, provider, llm_planner):
+    calls = []
+    provider.on(FEATURE, _planner_calls(lambda f: _pick("extract_request", content_ref=f["content_ref"]), calls))
+    core_data.new_request(phone="0911222333")
+    out = _ok(_run(ai, login, "Cần thuê xe tải 2 tấn chở hàng nội thành."))
+    assert out["stage"] == "DUPLICATE_REVIEW" and "extract_request" not in _tools(out["trace"])
+    last = out["trace"]["decisions"][-1]
+    assert last["kind"] == "FORCED" and last["decided_by"] == "RULE" and calls == []
+
+
+def test_default_order_is_code_and_model_is_not_asked(ai, login, core_data, provider):
+    calls = []
+    provider.on(FEATURE, _planner_calls(lambda f: _pick("lookup_policy", service_type=f["loai_dich_vu"]), calls))
+    out = _ok(_run(ai, login, "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần."))
+    assert calls == [] and {d["decided_by"] for d in out["trace"]["decisions"]} == {"RULE"}
+    assert _tools(out["trace"]) == ["find_similar_requests", "extract_request", "check_required", "lookup_policy",
+                                    "prepare_questions", "save_draft"]
+
+
+def test_stream_says_code_orders_steps_by_default(ai, login, core_data, provider):
+    provider.on(FEATURE, request_completion.fake_handler)
+    body = {"message": "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần.", "contact": CONTACT,
+            "ignore_duplicates": False}
+    status, events = stream_post(ai, "/ai/waa/requests/complete/stream", login("sal1"), body)
+    assert status == 200 and events[0]["order_by"] == "CODE"
+    assert not [e for e in events if e["type"] == "llm_start" and e["purpose"] == "decision"]
+
+
+def test_stream_shows_who_chose_each_step(ai, login, core_data, provider, llm_planner):
+    provider.on(FEATURE, request_completion.fake_handler)
+    body = {"message": "Cần giao hàng 500 kg từ Bình Dương, lấy hàng tại Sóng Thần.", "contact": CONTACT,
+            "ignore_duplicates": False}
+    status, events = stream_post(ai, "/ai/waa/requests/complete/stream", login("sal1"), body)
+    assert events[0]["order_by"] == "LLM"
+    decisions = [e for e in events if e["type"] == "decision"]
+    choice = next(e for e in decisions if e["kind"] == "CHOICE")
+    i = events.index(choice)
+    # Lời gọi model chọn bước hiện ngay trước sự kiện decision, rồi bước được chọn bắt đầu.
+    assert [e["type"] for e in events[i - 2:i]] == ["llm_start", "llm_end"] and events[i - 1]["purpose"] == "decision"
+    assert events[i + 1]["type"] == "step_start" and events[i + 1]["tool"] == choice["chosen"]
+    assert choice["decided_by"] == "LLM" and "proposal" in choice

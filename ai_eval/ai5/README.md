@@ -96,3 +96,7 @@ Test `ai_service/tests/test_waa01_traces_eval.py` dựng dữ liệu trên core 
 | Phân loại dịch vụ (model fake của AI1, báo riêng) | 25/26 | |
 
 Luồng của Agent cố định theo SRS nên tool và tham số đúng là điều kiện tối thiểu. Phần cần đo khi có Gemini là chất lượng phân loại, trích xuất của AI1 và thời gian chuẩn bị hồ sơ.
+
+## WAA-01: ai quyết định thứ tự bước
+
+So sánh workflow (code quyết định thứ tự) với cách để Gemini chọn bước, kèm số đo và lý do chọn workflow làm mặc định: `PLANNER_SO_SANH.md`. Số liệu gốc ở `planner_evidence_2026-12-08.json`.

@@ -2,6 +2,7 @@ import { linkedRecord } from '../workspace/recordContext';
 // WAA-02: hỗ trợ xử lý sự cố vận tải. AI chuẩn bị checklist và bản nháp; DSP/MGR quyết định.
 import { useState } from 'react';
 import { ai } from '../api.js';
+import AgentProgress, { useAgentEvents } from '../components/AgentProgress.jsx';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import ReviewPanel from '../components/ReviewPanel.jsx';
 import RuleCites from '../components/RuleCites.jsx';
@@ -25,6 +26,7 @@ export default function IncidentAssist() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const progress = useAgentEvents();
   const [copied, setCopied] = useState(false);
 
   const run = async e => {
@@ -32,11 +34,13 @@ export default function IncidentAssist() {
     setBusy(true);
     setError(null);
     setData(null);
+    progress.reset();
     try {
       const body = { trip_code: trip.trim().toUpperCase(), description: text };
       const ev = evidence.trim().toUpperCase();
       if (ev) body[ev.startsWith('IDP-') ? 'document_code' : 'attachment_code'] = ev;
-      setData(await ai.incidentAnalyze(body));
+      // Nhận từng bước của Agent ngay khi chạy để người dùng thấy Agent đang làm gì.
+      setData(await ai.incidentAnalyzeStream(body, progress.onEvent));
     } catch (err) {
       setError(err);
     } finally {
@@ -76,6 +80,8 @@ export default function IncidentAssist() {
         </div>
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang chuẩn bị…' : 'Phân tích sự cố'}</button></div>
       </form>
+      <AgentProgress events={progress.events} running={busy} />
+      {/* Câu hỏi khi Agent cần người dùng kiểm tra lại (ASK_USER) hiện ở cuối khung tiến trình. */}
       <FallbackNotice error={error} />
 
       {a && (
@@ -89,6 +95,12 @@ export default function IncidentAssist() {
           </div>
           {a.reasons.length > 0 && (
             <p className="small">Lý do: {a.reasons.map(r => REASONS[r] || r).join('; ')}.</p>
+          )}
+          {out.warnings?.length > 0 && (
+            <div className="notice notice-warn" role="status">
+              <strong>Agent đã bỏ qua bước không bắt buộc bị lỗi</strong>
+              <ul className="list">{out.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+            </div>
           )}
 
           <section className="card">

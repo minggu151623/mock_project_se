@@ -1,6 +1,7 @@
 // WAA-05: đối soát cuối ngày. Rule tạo ngoại lệ, AI chỉ tóm tắt; người phụ trách đóng từng mục.
 import { useEffect, useMemo, useState } from 'react';
 import { ai } from '../api.js';
+import AgentProgress, { useAgentEvents } from '../components/AgentProgress.jsx';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import RuleCites from '../components/RuleCites.jsx';
 import ScreenLink from '../components/ScreenLink.jsx';
@@ -96,6 +97,7 @@ export default function DailyReconcile({ me }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [showTrace, setShowTrace] = useState(false);
+  const progress = useAgentEvents();
 
   const load = async () => {
     try {
@@ -111,8 +113,9 @@ export default function DailyReconcile({ me }) {
   const runNow = async () => {
     setBusy(true);
     setError(null);
+    progress.reset();
     try {
-      const out = await ai.reconcileRun();
+      const out = await ai.reconcileRunStream(progress.onEvent);
       setRun(out.run);
       setIssues(out.issues);
     } catch (err) {
@@ -151,6 +154,7 @@ export default function DailyReconcile({ me }) {
           </select>
         </label>
       </div>
+      <AgentProgress events={progress.events} running={busy} />
       <FallbackNotice error={error} />
 
       {summary && (

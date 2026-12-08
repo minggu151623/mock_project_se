@@ -65,6 +65,43 @@ export async function upload(path, file) {
   return parse(path, response, true);
 }
 
+// Gọi endpoint `.../stream` (text/event-stream): `onEvent` nhận từng sự kiện tiến trình của Agent ngay khi có.
+// Trả body của sự kiện `result`; sự kiện `error` thành ApiError như request thường.
+export async function stream(path, { body, onEvent }) {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Accept: 'text/event-stream', ...aiHeaders(path, true) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  // Kiểm quyền, kill switch, giới hạn bị chặn trước khi Agent chạy: lỗi trả JSON như thường.
+  if (!response.ok || !(response.headers.get('content-type') || '').includes('text/event-stream')) {
+    return parse(path, response, true);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value.replace(/\r\n/g, '\n');
+    let end;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const data = block.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
+      if (!data) continue; // dòng ping giữ kết nối
+      const event = JSON.parse(data);
+      if (event.type === 'result') return event.data;
+      if (event.type === 'error') throw new ApiError(event.status, event.error);
+      onEvent?.(event);
+    }
+  }
+  throw new ApiError(0, {
+    code: 'STREAM_INTERRUPTED',
+    message: 'Mất kết nối khi Agent đang chạy. Kết quả vẫn được lưu trong trace; bạn có thể thử lại.',
+  });
+}
+
 export const core = {
   login: (username, password) => request('/api/auth/login', { method: 'POST', body: { username, password } }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
@@ -86,14 +123,19 @@ export const ai = {
   demoSummary: requestCode => request('/ai/demo/request-summary', { method: 'POST', body: { request_code: requestCode } }),
   // AI5 – Section 5
   reconcileRun: () => request('/ai/waa/reconcile/run', { method: 'POST' }),
+  reconcileRunStream: onEvent => stream('/ai/waa/reconcile/run/stream', { onEvent }),
   reconcileIssues: status => request(`/ai/waa/reconcile/issues${status ? `?status=${status}` : ''}`),
   reconcileIssue: code => request(`/ai/waa/reconcile/issues/${code}`),
   reconcileClose: (code, body) => request(`/ai/waa/reconcile/issues/${code}/close`, { method: 'POST', body }),
   reconcileRuns: () => request('/ai/waa/reconcile/runs'),
   incidentAnalyze: body => request('/ai/waa/incidents/analyze', { method: 'POST', body }),
+  incidentAnalyzeStream: (body, onEvent) => stream('/ai/waa/incidents/analyze/stream', { body, onEvent }),
   requestComplete: body => request('/ai/waa/requests/complete', { method: 'POST', body }),
+  requestCompleteStream: (body, onEvent) => stream('/ai/waa/requests/complete/stream', { body, onEvent }),
   complaintAnalyze: body => request('/ai/waa/complaints/analyze', { method: 'POST', body }),
+  complaintAnalyzeStream: (body, onEvent) => stream('/ai/waa/complaints/analyze/stream', { body, onEvent }),
   changeAnalyze: body => request('/ai/waa/changes/analyze', { method: 'POST', body }),
+  changeAnalyzeStream: (body, onEvent) => stream('/ai/waa/changes/analyze/stream', { body, onEvent }),
   analyzeIntake: body => request('/ai/intake/analyze', { method: 'POST', body }),
   reviewIntakeAction: (actionCode, body) => request(`/ai/intake/pending-actions/${actionCode}/review`, { method: 'PATCH', body }),
   reviewIntakeResult: (resultCode, body) => request(`/ai/intake/results/${resultCode}/review`, { method: 'PATCH', body }),

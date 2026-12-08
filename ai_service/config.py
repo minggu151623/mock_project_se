@@ -44,6 +44,12 @@ class Settings:
     daily_tokens_per_user: int = 200_000
     max_agent_steps: int = 10
     max_tool_retries: int = 1
+    # Phục hồi khi bước Agent lỗi: LLM (model chọn trong danh sách cho phép), RULE (luật cố định), OFF (dừng ngay).
+    agent_recovery: str = "LLM"
+    # Chọn bước tiếp theo của Agent có planner (hiện WAA-01): CODE (thứ tự cố định) hoặc LLM (model đề xuất, code chặn).
+    # Mặc định CODE: đo ngày 08/12/2026, LLM cho kết quả giống hệt nhưng chậm khoảng 2,5 lần và tốn gấp 3 lượt gọi
+    # (ai_eval/ai5/PLANNER_SO_SANH.md).
+    agent_planner: str = "CODE"
 
     pending_action_ttl_minutes: int = 30
 
@@ -78,6 +84,8 @@ class Settings:
             requests_per_minute=_int("AI_REQUESTS_PER_MINUTE", cls.requests_per_minute),
             daily_tokens_per_user=_int("AI_DAILY_TOKENS_PER_USER", cls.daily_tokens_per_user),
             max_agent_steps=_int("AI_MAX_AGENT_STEPS", cls.max_agent_steps),
+            agent_recovery=os.environ.get("AI_AGENT_RECOVERY", cls.agent_recovery).upper(),
+            agent_planner=os.environ.get("AI_AGENT_PLANNER", cls.agent_planner).upper(),
             pending_action_ttl_minutes=_int("AI_PENDING_TTL_MINUTES", cls.pending_action_ttl_minutes),
             svc_username=os.environ.get("AI_SVC_USERNAME"),
             svc_password=os.environ.get("AI_SVC_PASSWORD"),

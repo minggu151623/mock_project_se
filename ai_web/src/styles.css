@@ -178,3 +178,38 @@ select { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; b
   .stats { grid-template-columns: 1fr 1fr; }
 }
 .session-notice { margin-bottom: 16px; }
+
+/* Tiến trình trực tiếp của Agent (AgentProgress) */
+.agent-progress { gap: 10px; }
+.agent-progress > summary { list-style: none; cursor: pointer; }
+.agent-progress > summary::-webkit-details-marker { display: none; }
+.ap-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ap-trace { margin-left: auto; }
+.ap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ap-row { display: grid; grid-template-columns: 20px 1fr auto; gap: 10px; align-items: start; padding: 6px 4px; border-radius: 8px; font-size: 14px; }
+.ap-running { background: var(--mint); }
+.ap-sub { padding-left: 24px; grid-template-columns: 20px 1fr; color: var(--muted); }
+.ap-main { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ap-label { color: var(--ink); }
+.ap-tool { font-size: 12px; color: var(--muted); }
+.ap-detail { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.ap-detail-err { color: var(--err-ink); }
+.ap-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-stop { margin: 0; color: var(--warn-ink); font-size: 14px; }
+.ap-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; font-size: 13px; font-weight: 700; line-height: 1; flex: none; }
+.ap-ok { color: var(--green); }
+.ap-err { color: var(--err-ink); }
+.ap-rec { color: var(--warn-ink); }
+.ap-spin { border: 2px solid var(--line); border-top-color: var(--green); border-radius: 50%; width: 14px; height: 14px; margin: 2px; animation: ap-spin .8s linear infinite; }
+@keyframes ap-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ap-spin { animation: none; border-top-color: var(--green); } }
+.ap-resume { margin: 0; }
+.ap-legend { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ap-by-llm { background: #ece8fb; color: #4a3a9c; }
+.ap-by-code { background: #eef2f1; color: var(--muted); }
+.ap-by-warn { background: var(--warn-bg); color: var(--warn-ink); }
+.ap-live { animation: ap-pulse 1.2s ease-in-out infinite; }
+@keyframes ap-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .ap-live { animation: none; } }
+.ap-dec { color: #4a3a9c; font-size: 11px; }
+.ap-decision { color: var(--ink); }
