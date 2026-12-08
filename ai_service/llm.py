@@ -14,7 +14,10 @@ Model không được tự tính tiền, tồn, lịch hay trạng thái. Các s
 from __future__ import annotations
 
 import json
+import logging
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable, Protocol
@@ -23,7 +26,7 @@ from pydantic import BaseModel, ValidationError
 
 from . import store
 from .auth import AIUser
-from .errors import AIUnavailable
+from .errors import AIError, AIUnavailable
 from .privacy import Masker
 
 BASE_RULES = """Bạn là thành phần AI hỗ trợ nhân viên của một công ty vận tải, cho thuê xe tải và kho trung chuyển.
@@ -258,13 +261,60 @@ def _wrap(name: str, value: str) -> str:
     return f'<du_lieu ten="{name}">\n{safe}\n</du_lieu>'
 
 
+log = logging.getLogger(__name__)
+
+# Người quan sát lời gọi model trong ngữ cảnh hiện tại (Agent đặt cho từng bước, xem agent/runtime.py).
+_observer: ContextVar[Callable[[dict], None] | None] = ContextVar("llm_observer", default=None)
+
+
+@contextmanager
+def observe_calls(callback: Callable[[dict], None]):
+    """Trong khối này, mỗi lần gọi `LLMGateway.generate` báo `callback` hai lần: phase "start" và "end".
+
+    "end" có `ok`, `reason` (lý do lỗi nếu có), `ms`, `provider`, `model`. Không gửi prompt hay nội dung trả về.
+    """
+    token = _observer.set(callback)
+    try:
+        yield
+    finally:
+        _observer.reset(token)
+
+
+def _notify(callback, event: dict) -> None:
+    try:
+        callback(event)
+    except Exception:
+        log.warning("Bỏ qua lỗi của người quan sát lời gọi model", exc_info=True)
+
+
 class LLMGateway:
     def __init__(self, provider: LLMProvider, settings, limiter):
         self.provider = provider
         self.settings = settings
         self.limiter = limiter
 
-    def generate(self, conn, *, user: AIUser, feature: str, prompt_version: str, task: str,
+    def generate(self, conn, **kwargs) -> "LLMResult":
+        """Gọi model (tham số xem `_generate`). Có người quan sát thì báo lúc bắt đầu và kết thúc."""
+        observer = _observer.get()
+        if observer is None:
+            return self._generate(conn, **kwargs)
+        info = {"provider": self.provider.name, "model": self.settings.llm_model, "feature": kwargs.get("feature"),
+                "prompt_version": kwargs.get("prompt_version")}
+        _notify(observer, {"phase": "start", **info})
+        started = time.monotonic()
+        try:
+            res = self._generate(conn, **kwargs)
+        except Exception as exc:
+            details = exc.details if isinstance(exc, AIError) else {}
+            reason = details.get("provider_error") or details.get("reason") or getattr(exc, "code", "ERROR")
+            _notify(observer, {"phase": "end", **info, "ok": False, "reason": reason,
+                               "ms": int((time.monotonic() - started) * 1000)})
+            raise
+        _notify(observer, {"phase": "end", **info, "model": res.versions.get("model") or info["model"], "ok": True,
+                           "reason": None, "ms": int((time.monotonic() - started) * 1000)})
+        return res
+
+    def _generate(self, conn, *, user: AIUser, feature: str, prompt_version: str, task: str,
                  untrusted: dict[str, str], output_model: type[BaseModel], now: datetime,
                  system_extra: str = "", media: tuple[MediaInput, ...] = ()) -> LLMResult:
         from . import features

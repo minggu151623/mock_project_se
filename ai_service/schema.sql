@@ -96,8 +96,28 @@ CREATE TABLE IF NOT EXISTS ai_trace_steps (
     attempt INTEGER NOT NULL DEFAULT 1,
     duration_ms INTEGER NOT NULL,
     created_at TEXT NOT NULL,
+    -- Lời gọi model trong bước: {provider, model, calls, ok, failed, reasons}. calls = 0: bước chỉ chạy code/rule.
+    llm_json TEXT,
     UNIQUE (trace_code, seq)
 );
+
+-- Lựa chọn phục hồi khi một bước lỗi: cách nào được phép (do code tính), cách được chọn, ai chọn.
+CREATE TABLE IF NOT EXISTS ai_trace_recoveries (
+    id INTEGER PRIMARY KEY,
+    trace_code TEXT NOT NULL REFERENCES ai_traces(code),
+    seq INTEGER NOT NULL,
+    tool TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    error_code TEXT,
+    allowed_json TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('RETRY', 'SKIP', 'ASK_USER', 'STOP')),
+    decided_by TEXT NOT NULL CHECK (decided_by IN ('RULE', 'LLM', 'FALLBACK')),
+    reason TEXT NOT NULL,
+    question TEXT,
+    prompt_version TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ai_trace_recoveries_trace ON ai_trace_recoveries(trace_code);
 
 -- Hành động ghi vào core luôn qua đây: preview trước/sau, người xác nhận, hạn dùng.
 -- Mã hành động là Idempotency-Key gửi sang core.

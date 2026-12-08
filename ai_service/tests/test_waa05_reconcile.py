@@ -7,6 +7,7 @@ import pytest
 from ai_service.waa import reconcile
 from ai_service.waa.reconcile import FEATURE
 
+from .sse import check_progress, stream_post
 from .waa_data import CoreData, advance_to, vn
 
 
@@ -223,3 +224,12 @@ def test_source_error_marks_run_partial_instead_of_failing():
                           now=datetime(2026, 12, 1, tzinfo=timezone.utc))
     out = reconcile._scan_transport(ctx, reconcile.NoArgs())
     assert out["status"] == "ERROR" and out["error"] == "CORE_UNAVAILABLE" and out["findings"] == []
+
+
+def test_stream_reports_steps_and_returns_run_with_issues(ai, login, day):
+    status, events = stream_post(ai, "/ai/waa/reconcile/run/stream", login("mgr1"))
+    assert status == 200
+    tools = check_progress(events, "DONE")
+    out = events[-1]["data"]
+    assert out["run"]["trace_code"] == events[0]["trace_code"] and out["issues"]["items"] and tools
+    assert ("TRIP_OVERDUE", day["trip"]) in _by_rule(out["issues"])

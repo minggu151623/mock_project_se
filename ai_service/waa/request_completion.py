@@ -3,6 +3,10 @@
 Luồng (SRS): đọc yêu cầu → kiểm tra trùng → chuẩn hóa, phân loại, trích xuất → kiểm tra trường bắt buộc →
 tra policy/SOP → tạo câu hỏi và tóm tắt → lưu bản nháp → SAL review.
 
+- Bước tiếp theo do LLMPlanner chọn (agent/planner.py): code tính các bước hợp lệ (đủ điều kiện trước, đúng tham
+  số) và các điểm dừng bắt buộc; khi có hơn một bước hợp lệ, model đề xuất bước nào chạy trước. Đề xuất sai thì
+  code chạy bước mặc định. Kiểm tra trùng luôn chạy trước khi phân tích; lưu nháp luôn là bước cuối.
+
 - Các bước nghiệp vụ dùng lại chuỗi của AI1 (`ai_service/intake.py`); Agent chỉ ghép chúng thành tool có schema,
   ghi trace từng bước và dừng đúng chỗ cần người dùng.
 - State gắn với (yêu cầu, nội dung, người dùng). Gửi lại đúng nội dung thì mở lại trace cũ: không tạo bản nháp
@@ -25,7 +29,8 @@ from types import SimpleNamespace
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import features, intake, pending, store
-from ..agent.runtime import AgentRunner, AgentState, ScriptedPolicy, Step, Stop, Tool, ToolContext
+from ..agent.planner import FINISH, LLMPlanner, NextStepChoice, ToolHint
+from ..agent.runtime import AgentRunner, AgentState, Step, Stop, Tool, ToolContext
 from ..auth import AIUser
 from ..core_client import core_path
 from ..errors import Conflict
@@ -216,45 +221,123 @@ def _tools(message: str, contact: dict, request_code: str | None) -> list[Tool]:
     ]
 
 
-def _policy(request_code: str | None, content_ref: str, ignore_duplicates: bool) -> ScriptedPolicy:
-    def dup_stop(s: AgentState):
+GOAL = ("Chuẩn bị hồ sơ yêu cầu dịch vụ cho SAL review: kiểm tra trùng, phân tích nội dung, kiểm trường bắt buộc, "
+        "tra quy trình, soạn câu hỏi làm rõ rồi lưu bản nháp chờ SAL xác nhận.")
+# Model thấy danh mục này khi chọn bước. Điều kiện trước ở đây chỉ để model hiểu; code vẫn kiểm lại (_candidates).
+HINTS = {
+    "get_request": ToolHint("Lấy yêu cầu hiện có trên core", ("request_code",),
+                            "Chỉ khi có mã yêu cầu sẵn; chạy đầu tiên."),
+    "find_similar_requests": ToolHint("Tìm yêu cầu đang mở cùng số điện thoại, email hoặc khách hàng", ("exclude_code",),
+                                      "Sau get_request nếu có mã yêu cầu. Phải chạy trước khi phân tích nội dung. "
+                                      "exclude_code là mã yêu cầu có sẵn, null nếu không có."),
+    "extract_request": ToolHint("Chuẩn hóa, phân loại, trích xuất nội dung khách gửi (model)", ("content_ref",),
+                                "Sau find_similar_requests, khi không có yêu cầu trùng đang mở hoặc SAL đã chọn bỏ qua."),
+    "check_required": ToolHint("Kiểm trường bắt buộc và giá trị theo schema (rule)", (), "Sau extract_request."),
+    "lookup_policy": ToolHint("Tra SOP/POL tiếp nhận yêu cầu theo loại dịch vụ", ("service_type",),
+                              "Sau extract_request (cần loai_dich_vu)."),
+    "prepare_questions": ToolHint("Soạn câu hỏi làm rõ và tóm tắt bàn giao", (), "Sau check_required."),
+    "save_draft": ToolHint("Lưu bản nháp và đề xuất ghi chờ SAL xác nhận", (),
+                           "Sau check_required, lookup_policy và prepare_questions. Là bước cuối trước FINISH."),
+}
+
+
+def _done(s: AgentState) -> set[str]:
+    return {h["tool"] for h in s.history if h["outcome"] in ("OK", "SKIPPED")}
+
+
+def _service_of(s: AgentState) -> str:
+    check = s.last("check_required")
+    if check:
+        return check["service_type"]
+    extract = s.last("extract_request")
+    return ((extract or {}).get("checked") or {}).get("service_type") or "UNKNOWN"
+
+
+def _planner(request_code: str | None, content_ref: str, ignore_duplicates: bool, **llm) -> LLMPlanner:
+    """Code tính các bước hợp lệ và điểm dừng bắt buộc; model (nếu có `gateway`) chọn khi có hơn một bước hợp lệ."""
+
+    def forced(s: AgentState) -> Stop | None:
         found = s.last("find_similar_requests")
-        # Chỉ dừng trước khi phân tích; đã qua bước này (SAL chọn tiếp tục) thì không hỏi lại.
+        # Luật: có yêu cầu tương tự đang mở thì dừng trước khi phân tích; SAL chọn tiếp tục thì không hỏi lại.
         if found and found["matches"] and not ignore_duplicates and not s.last("extract_request"):
             return Stop("NEED_USER", "Có yêu cầu tương tự đang mở. SAL xem trước rồi chọn gộp hoặc tiếp tục.",
                         {"stage": "DUPLICATE_REVIEW"})
         return None
 
-    def service_of(s: AgentState) -> str:
-        return (s.last("check_required") or {}).get("service_type", "UNKNOWN")
+    def candidates(s: AgentState) -> list[Step | Stop]:
+        """Thứ tự trong danh sách là thứ tự mặc định (dùng khi model không chọn được)."""
+        done = _done(s)
+        if request_code and "get_request" not in done:
+            return [Step("get_request", {"request_code": request_code})]
+        if "find_similar_requests" not in done:  # kiểm tra trùng luôn trước khi phân tích
+            return [Step("find_similar_requests", {"exclude_code": request_code})]
+        if "extract_request" not in done:
+            return [Step("extract_request", {"content_ref": content_ref})]
+        options: list[Step | Stop] = []
+        if "check_required" not in done:
+            options.append(Step("check_required", {}))
+        if "lookup_policy" not in done:
+            options.append(Step("lookup_policy", {"service_type": _service_of(s)}))
+        if "check_required" in done and "prepare_questions" not in done:
+            options.append(Step("prepare_questions", {}))
+        if options:
+            return options
+        if "save_draft" not in done:  # ghi nháp chỉ sau khi đã kiểm, tra quy trình và soạn câu hỏi
+            return [Step("save_draft", {})]
+        return [Stop("NEED_USER", "Đã chuẩn bị bản nháp. SAL kiểm tra, sửa và xác nhận.", {"stage": "SAL_REVIEW"})]
 
-    steps = []
-    if request_code:
-        steps.append(lambda s: Step("get_request", {"request_code": request_code}))
-    steps += [
-        lambda s: Step("find_similar_requests", {"exclude_code": request_code}),
-        dup_stop,
-        lambda s: Step("extract_request", {"content_ref": content_ref}),
-        lambda s: Step("check_required", {}),
-        lambda s: Step("lookup_policy", {"service_type": service_of(s)}),
-        lambda s: Step("prepare_questions", {}),
-        lambda s: Step("save_draft", {}),
-        lambda s: Stop("NEED_USER", "Đã chuẩn bị bản nháp. SAL kiểm tra, sửa và xác nhận.", {"stage": "SAL_REVIEW"}),
-    ]
-    return ScriptedPolicy(steps)
+    def facts(s: AgentState) -> dict:
+        found, check = s.last("find_similar_requests"), s.last("check_required")
+        return {"ma_yeu_cau_co_san": request_code, "content_ref": content_ref,
+                "cac_buoc_da_xong": [t for t in TOOL_ORDER if t in _done(s)],
+                "so_yeu_cau_trung_dang_mo": len(found["matches"]) if found else None,
+                "sal_da_chon_bo_qua_trung": ignore_duplicates,
+                "loai_dich_vu": _service_of(s) if s.last("extract_request") else None,
+                "so_truong_con_thieu": len(check["missing_fields"]) if check else None,
+                "du_truong_bat_buoc": check["complete"] if check else None}
+
+    return LLMPlanner(feature=FEATURE, goal=GOAL, hints=HINTS, candidates=candidates, facts=facts, forced=forced, **llm)
+
+
+def fake_plan(call) -> dict:
+    """Provider offline: đề xuất bước theo thứ tự mặc định, đủ cho dev và test."""
+    f = json.loads(call.untrusted["du_kien"])
+    done = set(f["cac_buoc_da_xong"])
+
+    def pick(tool, **args):
+        return {"tool": tool, "args": [{"name": k, "value": v} for k, v in args.items()],
+                "reason": "Theo thứ tự mặc định (provider giả lập)."}
+
+    if f["ma_yeu_cau_co_san"] and "get_request" not in done:
+        return pick("get_request", request_code=f["ma_yeu_cau_co_san"])
+    if "find_similar_requests" not in done:
+        return pick("find_similar_requests", exclude_code=f["ma_yeu_cau_co_san"])
+    if "extract_request" not in done:
+        return pick("extract_request", content_ref=f["content_ref"])
+    if "check_required" not in done:
+        return pick("check_required")
+    if "lookup_policy" not in done:
+        return pick("lookup_policy", service_type=f["loai_dich_vu"])
+    for tool in ("prepare_questions", "save_draft"):
+        if tool not in done:
+            return pick(tool)
+    return pick(FINISH)
 
 
 def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str, contact: dict,
-            request_code: str | None, ignore_duplicates: bool, settings, now: datetime) -> dict:
+            request_code: str | None, ignore_duplicates: bool, settings, now: datetime, on_event=None) -> dict:
     intake.validate_input(message, contact)
     subject = subject_of(message, contact, request_code)
     content_ref = subject.split("#")[1]
     runner = AgentRunner(FEATURE, _tools(message, contact, request_code),
                          max_steps=features.WAA01_REQUEST_COMPLETION.max_agent_steps or settings.max_agent_steps,
                          max_retries=settings.max_tool_retries)
+    # Model chọn bước khi có hơn một bước hợp lệ (AI_AGENT_PLANNER=LLM); CODE thì chạy thứ tự mặc định.
+    llm = {"gateway": gateway, "conn": conn, "user": user, "now": now} \
+        if settings.agent_planner == "LLM" and gateway is not None else {}
     trace = runner.run(conn, core=core, user=user, subject_ref=subject,
-                       policy=_policy(request_code, content_ref, ignore_duplicates), now=now, settings=settings,
-                       gateway=gateway)
+                       policy=_planner(request_code, content_ref, ignore_duplicates, **llm), now=now,
+                       settings=settings, gateway=gateway, on_event=on_event)
     st = state_of(conn, trace["code"])
     done = [t for t in TOOL_ORDER if t in st]
     if trace["status"] != "NEED_USER":
@@ -276,4 +359,7 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, message: str, cont
             "policy": st["lookup_policy"], "check": st["check_required"], "trace": trace}
 
 
-fake_handler = intake.fake_handler
+def fake_handler(call) -> dict:
+    if call.output_model is NextStepChoice:
+        return fake_plan(call)
+    return intake.fake_handler(call)

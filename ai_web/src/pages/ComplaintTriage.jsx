@@ -1,6 +1,7 @@
 // WAA-03: tiếp nhận và phân luồng khiếu nại. AI phân loại, gợi ý bộ phận và soạn phản hồi nháp; người tiếp nhận quyết định.
 import { useState } from 'react';
 import { ai } from '../api.js';
+import AgentProgress, { useAgentEvents } from '../components/AgentProgress.jsx';
 import FallbackNotice from '../components/FallbackNotice.jsx';
 import ReviewPanel from '../components/ReviewPanel.jsx';
 import RuleCites from '../components/RuleCites.jsx';
@@ -31,6 +32,7 @@ export default function ComplaintTriage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const progress = useAgentEvents();
   const [copied, setCopied] = useState(false);
 
   const run = async e => {
@@ -38,10 +40,11 @@ export default function ComplaintTriage() {
     setBusy(true);
     setError(null);
     setData(null);
+    progress.reset();
     try {
       const body = { description: text, channel };
       if (related.trim()) body.related_code = related.trim().toUpperCase();
-      setData(await ai.complaintAnalyze(body));
+      setData(await ai.complaintAnalyzeStream(body, progress.onEvent));
     } catch (err) {
       setError(err);
     } finally {
@@ -81,6 +84,7 @@ export default function ComplaintTriage() {
         </div>
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang phân luồng…' : 'Phân luồng khiếu nại'}</button></div>
       </form>
+      <AgentProgress events={progress.events} running={busy} />
       <FallbackNotice error={error} />
 
       {a && (

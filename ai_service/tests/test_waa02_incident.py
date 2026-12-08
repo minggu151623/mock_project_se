@@ -1,11 +1,15 @@
 """WAA-02: hỗ trợ xử lý sự cố vận tải."""
 
+import dataclasses
+import json
+
 import pytest
 
 from ai_service.waa import incident
 from ai_service.waa.common import find_document
 from ai_service.waa.incident import FEATURE
 
+from .sse import stream_post
 from .waa_data import CoreData, advance_to, vn
 
 
@@ -189,3 +193,119 @@ def test_two_analyses_at_the_same_moment_do_not_share_a_trace(ai, login, trips):
     b = _output(_analyze(ai, login, trips["first"], "Xe chết máy ở Long Thành."))
     assert a["trace_code"] != b["trace_code"]
     assert b["assessment"]["incident_type"] == "BREAKDOWN"
+
+
+def _break_tool(monkeypatch, name, exc):
+    def broken(ctx, args):
+        raise exc
+    tools = [t if t.name != name else dataclasses.replace(t, func=broken) for t in incident.TOOLS]
+    monkeypatch.setattr(incident, "TOOLS", tools)
+
+
+def test_schedule_failure_is_skipped_and_reported(ai, login, trips, monkeypatch):
+    _break_tool(monkeypatch, "get_vehicle_schedule", RuntimeError("core chập chờn"))
+    out = _output(_analyze(ai, login, trips["first"], "Xe va chạm với xe máy trên QL1A, tài xế bị thương nhẹ."))
+    assert out["assessment"]["severity"] == "CRITICAL" and out["assessment"]["route_to"][0] == "MGR"
+    assert [s["tool"] for s in out["skipped_steps"]] == ["get_vehicle_schedule"]
+    assert any("lịch kế tiếp" in w for w in out["warnings"])
+    trace = ai.get(f"/ai/traces/{out['trace_code']}", headers=login("dsp1")).json()
+    assert [r["action"] for r in trace["recoveries"]] == ["SKIP"]
+
+
+def test_assessment_step_is_never_skipped(ai, login, trips, monkeypatch):
+    _break_tool(monkeypatch, "assess", RuntimeError("lỗi rule"))
+    r = _analyze(ai, login, trips["first"], "Đến kho mới phát hiện mất hàng 3 kiện.")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "AGENT_INCOMPLETE"
+    rec = r.json()["error"]["details"]["recovery"]
+    assert "SKIP" not in rec["allowed"] and rec["action"] in ("RETRY", "STOP")
+
+
+def test_unknown_trip_asks_user_to_check_code(ai, login, trips):
+    r = _analyze(ai, login, "TRP-999999", "Xe bị kẹt xe nặng ở cầu.")
+    details = r.json()["error"]["details"]
+    assert details["recovery"]["action"] == "ASK_USER" and details["reason"] == details["recovery"]["question"]
+
+
+# ----- tiến trình trực tiếp (text/event-stream) -----
+
+def _stream(ai, login, trip, text, user="dsp1"):
+    return stream_post(ai, "/ai/waa/incidents/analyze/stream", login(user), {"trip_code": trip, "description": text})
+
+
+def test_stream_reports_each_step_as_it_runs(ai, login, trips):
+    text = "Xe va chạm với xe máy trên QL1A, tài xế bị thương nhẹ. SĐT 0987000111"
+    status, events = _stream(ai, login, trips["first"], text)
+    assert status == 200
+    types = [e["type"] for e in events]
+    assert types[0] == "start" and types[-2:] == ["end", "result"]
+    starts = [e for e in events if e["type"] == "step_start"]
+    ends = [e for e in events if e["type"] == "step_end"]
+    assert [e["tool"] for e in starts] == [e["tool"] for e in ends]
+    assert [e["tool"] for e in starts][:2] == ["get_trip", "get_vehicle_schedule"]
+    for s, e in zip(starts, ends):  # mỗi bước: bắt đầu rồi mới xong, có nhãn và thời gian
+        assert types.index("step_start", events.index(s)) < events.index(e)
+        assert s["label"] and e["outcome"] == "OK" and e["duration_ms"] >= 0 and e["attempt"] == 1
+    assert events[-2]["status"] == "NEED_USER" and events[-2]["trace_code"] == events[0]["trace_code"]
+    out = events[-1]["data"]["result"]["output"]
+    assert out["assessment"]["severity"] == "CRITICAL" and out["trace_code"] == events[0]["trace_code"]
+    progress = json.dumps(events[:-1], ensure_ascii=False)  # sự kiện tiến trình không mang mô tả của người dùng
+    assert "0987000111" not in progress and "QL1A" not in progress
+
+
+def test_stream_shows_failed_step_and_recovery(ai, login, trips, monkeypatch):
+    _break_tool(monkeypatch, "get_vehicle_schedule", RuntimeError("core chập chờn"))
+    status, events = _stream(ai, login, trips["first"], "Đến kho mới phát hiện mất hàng 3 kiện.")
+    failed = next(e for e in events if e["type"] == "step_end" and e["outcome"] != "OK")
+    assert failed["tool"] == "get_vehicle_schedule" and failed["message"]
+    i = events.index(failed)
+    assert events[i + 1]["type"] == "recovery_start"
+    # Còn hơn một cách được phép nên Agent hỏi model; lời gọi đó hiện ngay trong lúc chọn.
+    asked = events[i + 2:i + 4]
+    assert [e["type"] for e in asked] == ["llm_start", "llm_end"]
+    assert all(e["purpose"] == "recovery" and e["seq"] == failed["seq"] for e in asked) and asked[1]["ok"] is True
+    rec = events[i + 4]
+    assert rec["type"] == "recovery" and rec["action"] == "SKIP" and rec["reason"] and rec["decided_by"] == "LLM"
+    assert events[i + 5]["type"] == "step_start"  # Agent đi tiếp sau khi bỏ qua
+    assert events[-1]["type"] == "result" and status == 200
+
+
+def test_stream_ends_with_error_event_in_the_usual_error_shape(ai, login, trips):
+    status, events = _stream(ai, login, "TRP-999999", "Xe bị kẹt xe nặng ở cầu.")
+    assert status == 200 and events[-2]["type"] == "end" and events[-2]["status"] == "FAILED"
+    err = events[-1]
+    assert err["type"] == "error" and err["status"] == 409
+    assert err["error"]["code"] == "AGENT_INCOMPLETE" and err["error"]["details"]["recovery"]["action"] == "ASK_USER"
+    assert "Traceback" not in json.dumps(err)
+
+
+def test_stream_checks_permission_before_starting(ai, login, trips, ai_conn):
+    status, body = _stream(ai, login, trips["first"], "Xe bị kẹt xe nặng.", user="sal1")
+    assert status == 403 and body["error"]["code"]
+    assert ai_conn.execute("SELECT COUNT(*) FROM ai_traces").fetchone()[0] == 0
+
+
+def test_each_step_says_whether_the_model_was_used(ai, login, trips, provider):
+    status, events = _stream(ai, login, trips["first"], "Xe va chạm với xe máy trên QL1A, tài xế bị thương nhẹ.")
+    assert events[0]["order_by"] == "CODE"  # thứ tự bước do code chọn, không hỏi model
+    llm = {e["tool"]: e["llm"] for e in events if e["type"] == "step_end"}
+    for tool in ("get_trip", "get_vehicle_schedule", "assess", "lookup_documents"):
+        assert llm[tool]["calls"] == 0, tool  # chỉ code/rule
+    for tool in ("extract_facts", "draft_messages"):
+        assert llm[tool]["calls"] == 1 and llm[tool]["ok"] == 1 and llm[tool]["provider"] == "fake", tool
+    live = [e for e in events if e["type"] == "llm_start"]
+    seq_of = {e["tool"]: e["seq"] for e in events if e["type"] == "step_start"}
+    assert sorted(e["seq"] for e in live) == sorted([seq_of["extract_facts"], seq_of["draft_messages"]])
+    trace = ai.get(f"/ai/traces/{events[0]['trace_code']}", headers=login("dsp1")).json()
+    assert {s["tool"]: s["llm"] for s in trace["steps"]} == llm  # lưu trong trace để xem lại
+
+
+def test_model_failure_is_reported_on_the_step_that_fell_back(ai, login, trips, provider):
+    def down(call):
+        raise RuntimeError("503")
+
+    provider.on(FEATURE, down)
+    status, events = _stream(ai, login, trips["first"], "Đến kho mới phát hiện mất hàng 3 kiện.")
+    assert events[-1]["type"] == "result"  # model lỗi thì bước dùng rule, Agent vẫn xong
+    llm = {e["tool"]: e["llm"] for e in events if e["type"] == "step_end"}
+    assert llm["extract_facts"]["calls"] == 1 and llm["extract_facts"]["failed"] == 1
+    assert llm["extract_facts"]["reasons"] == ["PROVIDER_ERROR"]

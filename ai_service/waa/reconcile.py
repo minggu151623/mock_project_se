@@ -456,13 +456,14 @@ def _policy(user: AIUser, day: date) -> ScriptedPolicy:
 # ---------- Chạy đối soát và lưu snapshot ----------
 
 
-def run(conn, *, core, gateway: LLMGateway, user: AIUser, settings, now: datetime) -> dict:
+def run(conn, *, core, gateway: LLMGateway, user: AIUser, settings, now: datetime, on_event=None) -> dict:
     day = vn_date(now)
     spec = features.get(FEATURE)
     runner = AgentRunner(FEATURE, TOOLS, max_steps=spec.max_agent_steps or settings.max_agent_steps,
                          max_retries=settings.max_tool_retries)
     trace = runner.run(conn, core=core, user=user, subject_ref=f"RECON:{day.isoformat()}",
-                       policy=_policy(user, day), now=now, settings=settings, gateway=gateway)
+                       policy=_policy(user, day), now=now, settings=settings, gateway=gateway,
+                       on_event=on_event)
     if trace["status"] != "DONE":
         raise Conflict("Đối soát dừng giữa chừng. Bạn tiếp tục kiểm tra thủ công trên cổng nội bộ.",
                        code="RECON_INCOMPLETE",

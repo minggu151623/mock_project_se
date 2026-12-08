@@ -10,7 +10,8 @@ from ai_service.agent import AgentRunner, ScriptedPolicy, Step, Stop, Tool
 from ai_service.agent.runtime import get_trace
 from ai_service.auth import AIUser
 from ai_service.core_client import core_path
-from ai_service.errors import NotFound
+from ai_service.errors import (Conflict, CoreError, CoreUnavailable, Forbidden, NotFound, Unauthorized,
+                               ValidationFailed)
 from ai_service.features import DEMO_REQUEST_SUMMARY
 
 FEATURE = DEMO_REQUEST_SUMMARY.name
@@ -120,13 +121,65 @@ def test_read_tool_is_retried_limited_times(ai_app, ai_conn, clock, user):
     def flaky(ctx, args):
         calls.append(1)
         if len(calls) < 2:
-            raise NotFound("tạm lỗi")
+            raise CoreUnavailable("TIMEOUT")  # lỗi tạm thời: chạy lại có thể được
         return {"ok": True}
 
     tool = Tool("flaky", "", CodeIn, frozenset({"SAL"}), "READ", flaky)
     trace = _run(ai_app, ai_conn, clock, user, ScriptedPolicy([lambda s: Step("flaky", {"code": "x"}),
                                                                lambda s: Stop("DONE", "xong")]), tools=[tool])
     assert trace["status"] == "DONE" and trace["steps"][0]["attempt"] == 2
+
+
+def test_transient_error_stops_after_retry_limit(ai_app, ai_conn, clock, user):
+    calls = []
+
+    def down(ctx, args):
+        calls.append(1)
+        raise CoreUnavailable("CORE_502")
+
+    tool = Tool("down", "", CodeIn, frozenset({"SAL"}), "READ", down)
+    trace = _run(ai_app, ai_conn, clock, user, ScriptedPolicy([lambda s: Step("down", {"code": "x"})]),
+                 tools=[tool], max_retries=2)
+    assert trace["status"] == "FAILED" and len(calls) == 3 and trace["steps"][0]["attempt"] == 3
+
+
+@pytest.mark.parametrize("error", [
+    NotFound("Không có yêu cầu này."),                                   # 404: hồ sơ không tồn tại
+    ValidationFailed("Mã hồ sơ không hợp lệ."),                          # 422: dữ liệu sai
+    Conflict("Hồ sơ đã đổi."),                                           # 409
+    CoreError(404, "NOT_FOUND", "Không tìm thấy."),                       # core trả 404
+    CoreError(400, "BAD_REQUEST", "Sai tham số."),                        # core trả 400
+    Forbidden("Không có quyền."),                                        # 403: quyền
+    Unauthorized("Hết phiên."),                                          # 401
+    CoreUnavailable("CIRCUIT_OPEN"),                                     # core đang được cho nghỉ
+], ids=["404", "422", "409", "core-404", "core-400", "403", "401", "circuit-open"])
+def test_data_permission_and_circuit_errors_are_not_retried(ai_app, ai_conn, clock, user, error):
+    calls = []
+
+    def fails(ctx, args):
+        calls.append(1)
+        raise error
+
+    tool = Tool("fails", "", CodeIn, frozenset({"SAL"}), "READ", fails)
+    trace = _run(ai_app, ai_conn, clock, user, ScriptedPolicy([lambda s: Step("fails", {"code": "x"})]),
+                 tools=[tool], max_retries=3)
+    # Chạy lại chắc chắn vẫn lỗi: chỉ tốn thời gian và lượt gọi core.
+    assert trace["status"] == "FAILED" and len(calls) == 1 and trace["steps"][0]["attempt"] == 1
+
+
+def test_unexpected_error_is_still_retried(ai_app, ai_conn, clock, user):
+    calls = []
+
+    def glitch(ctx, args):
+        calls.append(1)
+        if len(calls) < 2:
+            raise RuntimeError("lỗi không rõ nguyên nhân")
+        return {"ok": True}
+
+    tool = Tool("glitch", "", CodeIn, frozenset({"SAL"}), "READ", glitch)
+    trace = _run(ai_app, ai_conn, clock, user, ScriptedPolicy([lambda s: Step("glitch", {"code": "x"}),
+                                                               lambda s: Stop("DONE", "xong")]), tools=[tool])
+    assert trace["status"] == "DONE" and len(calls) == 2
 
 
 def test_write_tool_is_never_retried(ai_app, ai_conn, clock, user):

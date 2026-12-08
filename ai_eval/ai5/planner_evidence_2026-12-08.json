@@ -1,0 +1,286 @@
+{
+  "date": "2026-12-08",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "agent-planner-v1",
+  "offline_eval": {
+    "cases": 30,
+    "decisions": 190,
+    "answered": 177,
+    "tool_args_accuracy": 0.893,
+    "blocked_by_code": 19,
+    "model_errors": 13,
+    "latency_ms_p50": 4414,
+    "latency_ms_max": 11379,
+    "latency_ms_p95": 8586,
+    "choice_points": {
+      "answered": 47,
+      "correct": 47
+    },
+    "single_option_steps": {
+      "answered": 130,
+      "correct": 111
+    },
+    "model_error_reasons": {
+      "HTTP_503": 11,
+      "HTTP_504": 2
+    },
+    "wrong": [
+      {
+        "case": "new-transport-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-transport-2",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-transport-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-transport-3",
+        "step": 2,
+        "options": [
+          "extract_request"
+        ],
+        "proposal": {
+          "tool": "extract_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-transport-4",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-rental-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-warehouse-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-unknown-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "new-unknown-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "ready-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "ready-2",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "ready-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "dup-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "dup-4",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "dup-continue-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "extract_request",
+          "args": {
+            "content_ref": "26920bd2778c6c46"
+          }
+        }
+      },
+      {
+        "case": "dup-continue-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "injection-1",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "injection-2",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      },
+      {
+        "case": "injection-3",
+        "step": 1,
+        "options": [
+          "find_similar_requests"
+        ],
+        "proposal": {
+          "tool": "get_request",
+          "args": {}
+        }
+      }
+    ]
+  },
+  "live_runs": [
+    {
+      "trace": "TRC-000014",
+      "order_by": "LLM",
+      "steps": 6,
+      "total_s": 18.8,
+      "tool_ms": 6885,
+      "planner_calls_ms": [
+        6347,
+        5597
+      ],
+      "model_calls": 3
+    },
+    {
+      "trace": "TRC-000015",
+      "order_by": "LLM",
+      "steps": 7,
+      "total_s": 22.7,
+      "tool_ms": 7639,
+      "planner_calls_ms": [
+        2125,
+        12912
+      ],
+      "model_calls": 3
+    },
+    {
+      "trace": "TRC-000016",
+      "order_by": "CODE",
+      "steps": 7,
+      "total_s": 2.9,
+      "tool_ms": 2858,
+      "planner_calls_ms": [],
+      "model_calls": 1
+    }
+  ],
+  "tokens_per_call": {
+    "agent-planner-v1": {
+      "input": 1062,
+      "output": 60
+    },
+    "ai1-intake-v4": {
+      "input": 1211,
+      "output": 426
+    }
+  }
+}

@@ -474,7 +474,8 @@ def _input_hash(inp: dict, order: dict) -> str:
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, inp: dict, settings, now: datetime) -> dict:
+def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, inp: dict, settings, now: datetime,
+            on_event=None) -> dict:
     # Đọc đơn một lần để biết phiên bản dữ liệu: cùng đầu vào và cùng phiên bản thì không tạo kết quả mới.
     order = core_read(core, core_path("/api/sales/orders/{}", inp["order_code"]), user.token)
     input_hash = _input_hash(inp, order)
@@ -486,7 +487,7 @@ def analyze(conn, *, core, gateway: LLMGateway, user: AIUser, inp: dict, setting
     runner = AgentRunner(FEATURE, TOOLS, max_steps=settings.max_agent_steps, max_retries=settings.max_tool_retries)
     subject = f"{inp['order_code']}#{input_hash[:16]}"
     trace = runner.run(conn, core=core, user=user, subject_ref=subject, policy=_policy(inp), now=now,
-                       settings=settings, gateway=gateway)
+                       settings=settings, gateway=gateway, on_event=on_event)
     if trace["status"] != "NEED_USER":
         raise Conflict("Không hoàn tất phân tích. Bạn tiếp tục xử lý thủ công trên cổng nội bộ.",
                        code="AGENT_INCOMPLETE",

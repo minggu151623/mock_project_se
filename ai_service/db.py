@@ -24,6 +24,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     # Bản ghi cũ chưa có phiên bản prompt; NULL giữ nguyên ý nghĩa chưa ghi nhận.
     if "prompt_version" not in {row["name"] for row in conn.execute("PRAGMA table_info(llm_usage)")}:
         conn.execute("ALTER TABLE llm_usage ADD COLUMN prompt_version TEXT")
+    # Trace cũ chưa ghi bước nào gọi model; NULL nghĩa là chưa ghi nhận.
+    if "llm_json" not in {row["name"] for row in conn.execute("PRAGMA table_info(ai_trace_steps)")}:
+        conn.execute("ALTER TABLE ai_trace_steps ADD COLUMN llm_json TEXT")
 
 
 @contextmanager

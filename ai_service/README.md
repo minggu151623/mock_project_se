@@ -67,6 +67,8 @@ Tài liệu API: http://localhost:8800/docs
 | `AI_REQUESTS_PER_MINUTE` | `20` | Giới hạn mỗi người, mỗi tính năng |
 | `AI_DAILY_TOKENS_PER_USER` | `200000` | Ngân sách token mỗi người mỗi ngày (giờ Việt Nam) |
 | `AI_MAX_AGENT_STEPS` | `10` | Số bước tối đa của Agent |
+| `AI_AGENT_PLANNER` | `CODE` | Agent có planner (hiện WAA-01) chọn bước tiếp theo thế nào: `CODE` (thứ tự cố định) hoặc `LLM` (model đề xuất khi có hơn một bước hợp lệ, code chặn đề xuất sai). Lý do chọn `CODE` và số đo: `ai_eval/ai5/PLANNER_SO_SANH.md` |
+| `AI_AGENT_RECOVERY` | `LLM` | Khi bước Agent lỗi: `LLM` (model chọn cách phục hồi trong danh sách code cho phép), `RULE` (luật cố định), `OFF` (dừng ngay như trước). Hiện áp dụng cho WAA-02 |
 | `AI_PENDING_TTL_MINUTES` | `30` | Hạn xác nhận một đề xuất ghi |
 | `AI_SVC_USERNAME`, `AI_SVC_PASSWORD` | trống | Tài khoản dịch vụ cho job nền |
 | `AI_MAA02_RUN_AT` | `07:00` | Giờ chạy bản tin MAA-02, múi giờ Asia/Ho_Chi_Minh |
@@ -133,7 +135,7 @@ Tập và baseline smoke nằm trong `ai_eval/ai3/`; nhãn chứng từ cần đ
 | `llm.py` | Che dữ liệu cá nhân, bọc dữ liệu chống prompt injection, output theo schema, ghi token/chi phí | AI-NFR-01, 05, 08 |
 | `store.py` | Kết quả kèm phiên bản, feedback chỉ thêm, bật/tắt và rollback phiên bản, báo cáo mức dùng | AI-NFR-01, 04, 07 |
 | `pending.py` | Đề xuất ghi: preview trước/sau, người xác nhận, hạn dùng, Idempotency-Key, không ghi hai lần | Hợp đồng Agent |
-| `agent/runtime.py` | Runtime Agent: tool cố định, quyền, giới hạn bước, retry, timeout, trace, tiếp tục sau lỗi | WAA-01→05 |
+| `agent/runtime.py` | Runtime Agent: tool cố định, quyền, giới hạn bước, retry (chỉ lỗi tạm thời hoặc chưa rõ; lỗi dữ liệu, quyền, circuit mở thì không), timeout, trace, tiếp tục sau lỗi | WAA-01→05 |
 | `jobs.py`, `batch.py` | Job nền không chạy trùng; tài khoản dịch vụ tự đăng nhập lại | AI-NFR-03 |
 | `ai_eval/` | Metric (macro F1, field F1, recall@k, precision@k, confusion matrix) và runner ghi báo cáo theo phiên bản | AI-NFR-09 |
 | `ai_web/src/components/` | Duyệt kết quả, so sánh trước/sau, xác nhận ghi, trích dẫn, trace, thông báo fallback | AI-NFR-02, 04 |
@@ -179,7 +181,22 @@ trace = runner.run(conn, core=core, user=user, subject_ref=request_code, policy=
 
 - Tool `READ` chỉ đọc.
 - Tool `PROPOSE_WRITE` chỉ được gọi `ctx.propose_write(...)`.
-- Policy là `ScriptedPolicy` cho luồng cố định. Cũng có thể viết policy dùng model để chọn bước, nhưng chỉ chọn được trong danh sách tool đã khai báo.
+- Policy chọn bước tiếp theo, hai loại:
+  - `ScriptedPolicy`: luồng cố định do code viết (WAA-02, 03, 04, 05).
+  - `LLMPlanner` (`agent/planner.py`, WAA-01): code tính các bước hợp lệ lúc này (đủ điều kiện trước, đúng tham số) và các điểm dừng bắt buộc theo luật; khi có từ hai bước hợp lệ trở lên, model nhìn danh mục tool và dữ kiện tóm tắt rồi đề xuất bước (tool và tham số) kèm lý do. Đề xuất không khớp bước hợp lệ hoặc model lỗi thì chạy bước mặc định (`decided_by = FALLBACK`). Mỗi lần chọn nằm trong `trace["decisions"]` (`kind` = `SINGLE` / `CHOICE` / `FORCED`, `options`, `chosen`, `decided_by`, `reason`, `proposal`) và được báo qua sự kiện `decision`.
+  - Đo việc chọn bước: `python -m ai_eval.ai5.planner_eval --pause 4` hỏi model ở mọi bước của 30 case WAA-01 mà không đưa danh sách bước hợp lệ, chấm tool và tham số (SRS: ≥ 90%).
+  - Mặc định `AI_AGENT_PLANNER=CODE`. Ở WAA-01, các bước model được chọn thứ tự (kiểm trường, tra quy trình, soạn câu hỏi) không phụ thuộc nhau nên kết quả như nhau, còn model làm chậm khoảng 2,5 lần và tốn gấp 3 lượt gọi. Số đo ở `ai_eval/ai5/PLANNER_SO_SANH.md`.
+- Phục hồi khi lỗi (`agent/recovery.py`, truyền `recovery=build_advisor(settings, gateway, FEATURE)`): khi một bước lỗi, code tính các cách được phép rồi mới cho chọn.
+  - `RETRY`: chỉ tool `READ`, `retryable`, lỗi tạm thời hoặc chưa rõ, và chưa thử lại lần nào.
+  - `SKIP`: chỉ tool khai báo `required=False`. Bước bị bỏ qua nằm trong `trace["skipped"]`, Agent phải báo phần thiếu cho người dùng.
+  - `ASK_USER`: chỉ khi core trả 400/404/409/422 (dữ liệu nhập có thể sai). Trace dừng ở `FAILED`, `stop_reason` là câu hỏi.
+  - `STOP`: luôn được phép. Lỗi quyền, tool ghi, hay đã phục hồi đủ `max_recoveries` (mặc định 2) thì chỉ còn `STOP`.
+  - Còn hơn một cách thì model chọn (`LLMAdvisor`). Model chỉ nhận tên bước, mô tả tool và mã lỗi, không nhận nội dung khách. Model lỗi hoặc chọn ngoài danh sách thì dùng luật (`decided_by = FALLBACK`). Mọi lựa chọn nằm trong `trace["recoveries"]` và bảng `ai_trace_recoveries`.
+- Bước nào dùng LLM: trong lúc tool chạy, runtime quan sát `LLMGateway` (`llm.observe_calls`) nên đếm được cả lời gọi gián tiếp qua tool khác. Mỗi bước có `llm = {calls, ok, failed, provider, model, reasons}`, lưu ở cột `ai_trace_steps.llm_json` và trả trong `trace.steps[].llm`. `calls = 0` nghĩa là bước chỉ chạy code/rule. Lời gọi model khi chọn cách phục hồi được báo riêng (`purpose = recovery`), còn `recovery.decided_by` cho biết ai quyết định.
+- Tiến trình trực tiếp: `runner.run(..., on_event=fn)` gọi `fn` với từng sự kiện `start` (có `order_by`: `CODE` nếu thứ tự bước do code chọn), `step_start` (tool, nhãn), `llm_start`/`llm_end` (đang gọi model, kết quả lời gọi), `step_end` (kết quả, ms, số lần chạy, `llm`, lỗi nếu có), `recovery_start`, `recovery` (cách xử lý, ai chọn, lý do), `end` (trạng thái). Sự kiện không chứa đầu vào của người dùng hay chain-of-thought. `fn` lỗi thì bị bỏ qua, Agent vẫn chạy xong.
+  - Mỗi Agent WAA có bản `.../stream` của endpoint chạy Agent: `POST /ai/waa/requests/complete/stream` (WAA-01), `/incidents/analyze/stream` (WAA-02), `/complaints/analyze/stream` (WAA-03), `/changes/analyze/stream` (WAA-04), `/reconcile/run/stream` (WAA-05). Bản stream trả `text/event-stream`: mỗi sự kiện là một dòng `data: {json}`, sự kiện cuối là `result` (body giống endpoint thường) hoặc `error` (`{status, error: {code, message, details}}`). Quyền, kill switch và giới hạn kiểm trước khi stream, lỗi ở bước đó vẫn trả JSON như thường. Đóng trang giữa chừng thì Agent vẫn chạy xong và lưu trace.
+  - WAA-04 dùng lại kết quả cũ (cùng đầu vào, cùng phiên bản đơn) thì Agent không chạy, stream chỉ có sự kiện `result`. WAA-01 chạy tiếp từ tiến độ đã lưu thì sự kiện `start` có `steps_done` > 0.
+  - Năm màn WAA dùng `stream()` trong `ai_web/src/api.js`, hook `useAgentEvents` và component `AgentProgress`.
 
 ## AI5 – Agent theo quy trình (Section 5)
 
@@ -191,8 +208,8 @@ Năm Agent dùng chung `agent/runtime.py` và đọc core bằng token người 
 | Tính năng | Vai trò | Endpoint | Việc |
 |---|---|---|---|
 | `waa05_daily_reconcile` (WAA-05) | DSP, WHS, FIN, SAL, MGR | `POST /ai/waa/reconcile/run`, `GET /ai/waa/reconcile/issues`, `POST /ai/waa/reconcile/issues/{code}/close`, `GET /ai/waa/reconcile/runs` | 20 rule đối soát; mỗi lần chạy lưu snapshot (giờ, phiên bản rule, trạng thái từng nguồn); ngoại lệ khóa theo (ngày, rule, mã hồ sơ) nên chạy lại không trùng; người phụ trách đóng từng mục |
-| `waa01_request_completion` (WAA-01) | SAL | `POST /ai/waa/requests/complete` | Ghép chuỗi AI1 thành Agent: đọc yêu cầu → kiểm tra trùng (cùng số điện thoại, email, khách hàng) → chuẩn hóa, phân loại, trích xuất → kiểm trường bắt buộc → tra quy trình (tool `tra_cuu_quy_dinh` của AI2) → câu hỏi và tóm tắt → lưu bản nháp. Có yêu cầu tương tự thì dừng cho SAL xem. Gửi lại cùng nội dung thì mở lại trace cũ, không tạo bản nháp thứ hai; tool lỗi thì chạy tiếp từ bước lỗi. Trace không chứa nội dung khách và số liên hệ |
-| `waa02_incident_assist` (WAA-02) | DSP, MGR | `POST /ai/waa/incidents/analyze` | Mức độ và người nhận việc theo rule (model chỉ được nâng mức), dữ kiện có đoạn nguồn, dữ liệu thiếu, checklist có trích dẫn, biên bản nháp theo TPL-TRN-001, thông báo nháp đã lọc cam kết. Đoạn SOP lấy qua tool `tra_cuu_quy_dinh` (AI2); chứng từ đính kèm (`attachment_code` hoặc `document_code`) tóm tắt qua `tom_tat_chung_tu` (AI3), lỗi thì ghi lý do và chạy tiếp |
+| `waa01_request_completion` (WAA-01) | SAL | `POST /ai/waa/requests/complete` | Ghép chuỗi AI1 thành Agent: đọc yêu cầu → kiểm tra trùng (cùng số điện thoại, email, khách hàng) → chuẩn hóa, phân loại, trích xuất → kiểm trường bắt buộc → tra quy trình (tool `tra_cuu_quy_dinh` của AI2) → câu hỏi và tóm tắt → lưu bản nháp. Có yêu cầu tương tự thì dừng cho SAL xem. Gửi lại cùng nội dung thì mở lại trace cũ, không tạo bản nháp thứ hai; tool lỗi thì chạy tiếp từ bước lỗi. Trace không chứa nội dung khách và số liên hệ. Thứ tự bước mặc định do code quyết (`AI_AGENT_PLANNER=CODE`). Bật `LLM` thì `LLMPlanner` cho model chọn bước chạy trước ở giữa (kiểm trường, tra quy trình, soạn câu hỏi); kiểm tra trùng luôn trước khi phân tích, lưu nháp luôn cuối |
+| `waa02_incident_assist` (WAA-02) | DSP, MGR | `POST /ai/waa/incidents/analyze` | Mức độ và người nhận việc theo rule (model chỉ được nâng mức), dữ kiện có đoạn nguồn, dữ liệu thiếu, checklist có trích dẫn, biên bản nháp theo TPL-TRN-001, thông báo nháp đã lọc cam kết. Đoạn SOP lấy qua tool `tra_cuu_quy_dinh` (AI2); chứng từ đính kèm (`attachment_code` hoặc `document_code`) tóm tắt qua `tom_tat_chung_tu` (AI3), lỗi thì ghi lý do và chạy tiếp. Bước lỗi được phục hồi theo `AI_AGENT_RECOVERY`: lịch kế tiếp của xe và tra tài liệu là bước không bắt buộc (bỏ qua thì kết quả có `skipped_steps` và `warnings`); bước đánh giá mức độ luôn bắt buộc |
 | `waa03_complaint_triage` (WAA-03) | SAL, MGR | `POST /ai/waa/complaints/analyze` | Chủ đề, bộ phận, mức khẩn, cờ MGR review theo rule (model chỉ được nâng mức); bồi thường, pháp lý, dữ liệu cá nhân luôn cần MGR; cảm xúc chỉ đổi giọng phản hồi; mốc thời gian lấy từ hồ sơ; phản hồi nháp lọc cam kết và số tiền, không tự gửi |
 | `waa04_change_analysis` (WAA-04) | SAL, MGR | `POST /ai/waa/changes/analyze` | Ma trận trạng thái: làm được / bị chặn / cần ngoại lệ, kèm BR áp dụng, ảnh hưởng (số liệu từ API), lựa chọn và việc cần người có quyền; cùng đầu vào và cùng phiên bản dữ liệu thì trả lại kết quả cũ |
 

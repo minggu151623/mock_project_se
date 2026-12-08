@@ -5,6 +5,7 @@ import pytest
 from ai_service.waa import complaint
 from ai_service.waa.complaint import FEATURE
 
+from .sse import check_progress, stream_post
 from .waa_data import CoreData, advance_to, vn
 
 
@@ -202,3 +203,14 @@ def test_keyword_rules_handle_text_without_diacritics():
     assert complaint.keyword_topics("hang bi hu hong khi giao")[0] == "DAMAGE_LOSS"
     assert complaint.keyword_topics("toi bi mat hang 2 thung") == ["DAMAGE_LOSS"]
     assert complaint.mgr_flags("Tôi sẽ kiện ra tòa án") == ["LEGAL"]
+
+
+def test_stream_reports_steps_and_returns_same_result(ai, login, records):
+    text = "Tôi đã trả tiền mặt cho đơn này nhưng hóa đơn vẫn báo còn nợ, đề nghị kiểm tra lại."
+    status, events = stream_post(ai, "/ai/waa/complaints/analyze/stream", login("sal1"),
+                                 {"description": text, "channel": "PHONE", "related_code": records["order"]})
+    assert status == 200
+    tools = check_progress(events, "NEED_USER")
+    out = events[-1]["data"]["result"]["output"]
+    assert out["assessment"]["department"] == "FIN" and tools
+    assert text not in str(events[:-1])  # sự kiện tiến trình không mang nội dung khiếu nại
